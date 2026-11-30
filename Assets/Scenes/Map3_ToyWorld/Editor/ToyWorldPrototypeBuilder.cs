@@ -526,7 +526,8 @@ public static class ToyWorldPrototypeBuilder
         Box("GEO_DollLevel2", area, new Vector3(34f, 11.5f, -27f), new Vector3(22f, 1f, 5f), Mat("Accent"));
         Box("GEO_DollAttic", area, new Vector3(34f, 17.5f, -41f), new Vector3(22f, 1f, 5f), Mat("Accent"));
 
-        RotatingBoard("DYN_DollBed_Ramp", area, new Vector3(34f, 0.3f, -25f), new Vector3(34f, 6.1f, -38.25f), 4f);
+        // 2026-11-30: 위쪽 끝이 1층 발판(GEO_DollLevel1, 앞면 z=-38.5)에 걸려 판이 못 기울던 것을 앞으로 0.3 옮김(기울 때 모서리가 최대 0.14 파고듦).
+        RotatingBoard("DYN_DollBed_Ramp", area, new Vector3(34f, 0.3f, -24.7f), new Vector3(34f, 6.1f, -37.95f), 4f);
         RotatingBoard("DYN_DollLivingBoard_Ramp", area, new Vector3(25.5f, 6.3f, -38.75f), new Vector3(35f, 12.1f, -29.75f), 4f,
             returnToStartWhenUnoccupied: true);
         RotatingBoard("DYN_DollAtticBoard_Ramp", area, new Vector3(42.5f, 12.3f, -29.25f), new Vector3(33f, 18.1f, -38.25f), 4f,
