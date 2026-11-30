@@ -189,14 +189,15 @@ public sealed class ToyWorldPlayModeSmokeProbe : MonoBehaviour
         PlayerMover cube = Array.Find(FindObjectsByType<PlayerMover>(FindObjectsSortMode.None), p => p.name == "Player_Cube");
         Rigidbody cubeBody = cube.GetComponent<Rigidbody>();
         Vector3 cartStart = cartBody.position;
-        Vector3 forwardPush = -cart.axle.crank.forward;
+        // 카트가 레일 끝에서 시작하므로(2026-11-30) 처음엔 역방향(음수 충전)으로 불러오고, 그다음 정방향으로 되돌린다.
+        Vector3 forwardPush = cart.axle.crank.forward;
         cube.ExternallyDriven = true;
         Place(cube, cart.axle.crank.position + cart.axle.crank.right * 0.9f - forwardPush * 1.2f);
         cubeBody.linearVelocity = forwardPush * 3f;
         for (int i = 0; i < 60 && cart.axle.CurrentCharge == 0f; i++) yield return tick;
         cube.ExternallyDriven = false;
-        Require(cart.axle.CurrentCharge > 0f,
-            "Forward crank push did not produce positive RailCart charge.");
+        Require(cart.axle.CurrentCharge < 0f,
+            "Reverse crank push did not produce negative RailCart charge.");
         Require(cart.axle.crank.GetComponent<Collider>().isTrigger,
             "Train Yard crank must remain a pass-through trigger.");
         yield return new WaitForSeconds(0.25f);
@@ -219,13 +220,13 @@ public sealed class ToyWorldPlayModeSmokeProbe : MonoBehaviour
 
         float forwardDistance = Vector3.Distance(cartBody.position, cartStart);
         Transform crank = cart.axle.crank;
-        Vector3 reversePush = crank.forward;
+        Vector3 reversePush = -crank.forward;
         cube.ExternallyDriven = true;
         Place(cube, crank.position + crank.right * 0.9f - reversePush * 1.2f);
         cubeBody.linearVelocity = reversePush * 3f;
-        for (int i = 0; i < 60 && cart.axle.CurrentCharge >= 0f; i++) yield return tick;
+        for (int i = 0; i < 60 && cart.axle.CurrentCharge <= 0f; i++) yield return tick;
         cube.ExternallyDriven = false;
-        Require(cart.axle.CurrentCharge < 0f,
+        Require(cart.axle.CurrentCharge > 0f,
             "Opposite crank push did not reverse the signed charge.");
         yield return new WaitForSeconds(0.25f);
         Require(Vector3.Dot(crank.right, reversePush) > 0.7f,
@@ -234,7 +235,7 @@ public sealed class ToyWorldPlayModeSmokeProbe : MonoBehaviour
         yield return new WaitForSeconds(cart.releaseDelay + 2f);
         float reverseDistance = Vector3.Distance(cartBody.position, cartStart);
         Require(reverseDistance < forwardDistance - 0.1f && cart.IsOnRail,
-            "Negative charge did not drive the RailCart back toward its start. before=" +
+            "Positive charge did not drive the RailCart back toward its start. before=" +
             forwardDistance + ", after=" + reverseDistance);
 
         unboardMethod.Invoke(cartRider, null);

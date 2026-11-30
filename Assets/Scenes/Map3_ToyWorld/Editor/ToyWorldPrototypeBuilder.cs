@@ -408,16 +408,15 @@ public static class ToyWorldPrototypeBuilder
         RailPath path = CreateTrainRailPath(area, railPoints, curvePoints);
         CreateTrainRailBed(area, path, 8, 3.6f);
 
-        GameObject cartObject = RailCartMenuItem.CreateRailCartAt(railPoints[0]);
+        // 2026-11-30: 카트는 레일 반대편 끝(동쪽 강둑)에서 시작한다 — 역방향으로 감아 불러온다.
+        GameObject cartObject = RailCartMenuItem.CreateRailCartAt(railPoints[railPoints.Length - 1]);
         cartObject.name = "DYN_Train_RailCart";
         cartObject.transform.SetParent(area, true);
         RailCart cart = cartObject.GetComponent<RailCart>();
         if (cart.path != null) UnityEngine.Object.DestroyImmediate(cart.path.gameObject);
         cart.path = path;
         cart.maxSpeed = 5.5f;
-        cart.railRestoreForce = 160f;
         cart.releaseDelay = 3f;
-        cart.fallYThreshold = -7f;
         cart.GetComponent<Rigidbody>().interpolation = RigidbodyInterpolation.Interpolate;
 
         GameObject axleObject = WindupAxleMenuItem.CreateWindupAxleAt(new Vector3(31f, 0f, 10f));
