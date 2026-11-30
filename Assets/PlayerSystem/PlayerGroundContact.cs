@@ -136,6 +136,8 @@ public class PlayerGroundContact : MonoBehaviour
             Vector3? v = PointVelocityOverride(rb, point);
             if (v.HasValue) return v.Value;
         }
+        // 키네마틱 발판은 MovePosition으로 움직여도 Rigidbody 속도가 0이다 — 자기 속도를 아는 발판(레일카)이 알려준다.
+        if (rb.isKinematic && rb.TryGetComponent(out IMovingGround moving)) return moving.PointVelocity(point);
         return rb.GetPointVelocity(point);
     }
 
@@ -164,4 +166,10 @@ public class PlayerGroundContact : MonoBehaviour
             }
         }
     }
+}
+
+/// <summary>스스로 경로를 따라 움직이는 키네마틱 발판이 위에 선 도형에게 접촉점 속도를 알려준다(예: RailCart).</summary>
+public interface IMovingGround
+{
+    Vector3 PointVelocity(Vector3 worldPoint);
 }
