@@ -7,7 +7,7 @@ using UnityEngine;
 /// 참가자 PC에서 기믹 자체의 로직(구동·토크·판정)은 각 기믹이 <c>MpSync.IsClient</c>로 건너뛴다.
 /// </summary>
 [DefaultExecutionOrder(-50)]
-public class MpBodySync : MonoBehaviour, IMpPosed
+public class MpBodySync : MonoBehaviour, IMpPosed, IMpEventSink
 {
     Rigidbody rb;
     uint id;
@@ -37,6 +37,30 @@ public class MpBodySync : MonoBehaviour, IMpPosed
     }
 
     void OnDestroy() => MpSync.Unregister(id, this);
+
+    const float MaxPushImpulse = 50f; // 정육면체(3.0) 점프 ≈ 17 — 그 이상은 조작된 이벤트로 보고 자른다
+
+    /// <summary>바디의 한 점을 아래로 민다(점프 반작용). 물리를 돌리는 PC면 바로 주고, 참가자 PC에서 서버를
+    /// 따라가는 키네마틱 복사본이면 서버에 보내 서버가 준다. 그 외 키네마틱 바디(고정 발판)는 무시한다.</summary>
+    public static void PushDown(Rigidbody body, Vector3 worldPoint, float impulse)
+    {
+        if (body == null || impulse <= 0f) return;
+        MpBodySync sync = body.GetComponent<MpBodySync>();
+        if (MpSync.IsClient && sync != null)
+        {
+            MpSync.SendEvent(sync.id, 0, body.transform.InverseTransformPoint(worldPoint), (uint)Mathf.RoundToInt(impulse * 1000f));
+            return;
+        }
+        if (!body.isKinematic)
+            body.AddForceAtPosition(Vector3.down * Mathf.Min(impulse, MaxPushImpulse), worldPoint, ForceMode.Impulse);
+    }
+
+    // 이벤트 0 = 점프 반작용: data = 바디 로컬 접촉점, arg = 충격량 × 1000.
+    public void OnMpEvent(int kind, Vector3 data, uint arg)
+    {
+        if (!MpSync.IsServer || kind != 0 || rb == null || rb.isKinematic) return;
+        rb.AddForceAtPosition(Vector3.down * Mathf.Min(arg / 1000f, MaxPushImpulse), transform.TransformPoint(data), ForceMode.Impulse);
+    }
 
     public void OnMpPose(Vector3 position, Quaternion rotation)
     {
