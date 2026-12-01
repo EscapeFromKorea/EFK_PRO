@@ -64,10 +64,16 @@ public class RailCart : MonoBehaviour, IWindupReceiver, IMovingGround
     private float lastSwingTime = float.NegativeInfinity;
     private bool warnedMissingPad;
     private Vector3 angularVelocity;
+    // [멀티] 참가자 PC는 카트를 굴리지 않아 speed가 0이다 — 서버 자세를 따라간 변위로 속도를 잰다.
+    private Vector3 copyVelocity;
+    private Vector3 copyLastPosition;
+    private Quaternion copyLastRotation;
+    private bool copyTracked;
 
     /// <summary>예전 탈선 상태 조회 호환용 — 이제 카트는 레일을 떠나지 않으므로 항상 true.</summary>
     public bool IsOnRail => true;
-    public Vector3 Velocity => path != null && path.SegmentCount > 0 ? path.Tangent(segmentIndex, t) * speed : Vector3.zero;
+    public Vector3 Velocity => MpSync.IsClient ? copyVelocity
+        : path != null && path.SegmentCount > 0 ? path.Tangent(segmentIndex, t) * speed : Vector3.zero;
 
     void Awake()
     {
@@ -126,7 +132,12 @@ public class RailCart : MonoBehaviour, IWindupReceiver, IMovingGround
 
     void FixedUpdate()
     {
-        if (!Application.isPlaying || MpSync.IsClient || path == null || path.SegmentCount == 0) return;
+        if (Application.isPlaying && MpSync.IsClient)
+        {
+            TrackServerPose();
+            return;
+        }
+        if (!Application.isPlaying || path == null || path.SegmentCount == 0) return;
         float dt = Time.fixedDeltaTime;
         float mass = baseMass + (cargoBay != null ? cargoBay.TotalCargoMass() : 0f) * cargoMassMultiplier;
         rb.mass = mass;
@@ -147,6 +158,23 @@ public class RailCart : MonoBehaviour, IWindupReceiver, IMovingGround
 
         if (logDiagnostics)
             Debug.Log($"[RailCart] seg={segmentIndex} t={t:F3} speed={speed:F2} power={outputPower:F2} drive={drive:F0} mass={mass:F1} end={hitEnd}", this);
+    }
+
+    // 참가자 PC: MpBodySync(실행 순서 −50)가 서버 자세로 끌어 둔 지난 스텝 변위 = 카트 속도(한 스텝 늦음).
+    // 위에 선 내 몸은 이 속도로 수평을 따라간다 — MpBodySync.CarryRiders는 접지한 몸의 수직만 옮긴다.
+    private void TrackServerPose()
+    {
+        float dt = Time.fixedDeltaTime;
+        if (copyTracked)
+        {
+            // 첫 자세 수신 때의 큰 점프가 위에 선 몸을 튕기지 않게 최고 속도의 2배로 자른다.
+            copyVelocity = Vector3.ClampMagnitude((rb.position - copyLastPosition) / dt, maxSpeed * 2f);
+            (rb.rotation * Quaternion.Inverse(copyLastRotation)).ToAngleAxis(out float angleDeg, out Vector3 axis);
+            angularVelocity = angleDeg > 0.001f && angleDeg < 180f ? axis * (angleDeg * Mathf.Deg2Rad / dt) : Vector3.zero;
+        }
+        copyLastPosition = rb.position;
+        copyLastRotation = rb.rotation;
+        copyTracked = true;
     }
 
     /// <summary>위에 서 있는(탑승하지 않은) 도형이 카트와 함께 실려 가도록 접촉점 속도를 알려준다.
