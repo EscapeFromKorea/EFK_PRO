@@ -91,7 +91,7 @@ internal static partial class Map1SectorUpgrade
         return root;
     }
 
-    private static Map1CoopSwitch Switch(Transform parent, string name, Vector3 worldCenter,
+    private static CoopSwitch Switch(Transform parent, string name, Vector3 worldCenter,
         Vector3 size, ShapeKind kind)
     {
         Color color = kind == ShapeKind.Sphere ? new Color(.27f, .63f, .94f) :
@@ -105,7 +105,7 @@ internal static partial class Map1SectorUpgrade
         var visual = Box(mark.transform, "Plate", worldCenter - Vector3.up * (size.y * .5f - .015f),
             new Vector3(size.x, .06f, size.z), color);
         UnityEngine.Object.DestroyImmediate(visual.GetComponent<Collider>());
-        var control = mark.AddComponent<Map1CoopSwitch>();
+        var control = mark.AddComponent<CoopSwitch>();
         control.kind = kind;
         control.indicator = visual.GetComponentInChildren<Renderer>();
         control.readyMaterial = MaterialFor(new Color(.35f, .87f, .58f));

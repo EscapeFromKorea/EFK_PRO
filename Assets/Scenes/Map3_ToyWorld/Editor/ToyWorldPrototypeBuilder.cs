@@ -7,8 +7,8 @@ using UnityEngine.SceneManagement;
 
 public static class ToyWorldPrototypeBuilder
 {
-    public const string ScenePath = "Assets/Map3ToyWorld/Scenes/Map3_ToyWorld.unity";
-    private const string MaterialFolder = "Assets/Map3ToyWorld/Materials";
+    public const string ScenePath = "Assets/Scenes/Map3_ToyWorld/Scenes/Map3_ToyWorld.unity";
+    private const string MaterialFolder = "Assets/Scenes/Map3_ToyWorld/Materials";
 
     private static readonly Dictionary<string, Material> Materials = new Dictionary<string, Material>();
 
@@ -168,6 +168,7 @@ public static class ToyWorldPrototypeBuilder
         BuildToyBox(areas, shared, safety);
         BranchRefs fort = BuildBlockFort(areas, shared, safety);
         BranchRefs train = BuildTrainYard(areas, safety);
+        BuildTrainYardEast(areas, safety);
         BranchRefs doll = BuildDollHouse(areas, shared, safety);
         MusicBoxRepairController musicBox;
         doorPhysics finalGate;
@@ -387,7 +388,7 @@ public static class ToyWorldPrototypeBuilder
         Transform area = Node("Branch_TrainYard", areas);
         Box("GEO_TrainWestBank", area, new Vector3(33f, -0.5f, 20f), new Vector3(16f, 1f, 38f), Mat("Ground"));
         Box("GEO_TrainEastBank", area, new Vector3(72f, -0.5f, 20f), new Vector3(16f, 1f, 38f), Mat("Ground"));
-        Box("VIS_TrainCanyonDanger", area, new Vector3(52.5f, -5.5f, 20f), new Vector3(23f, 0.4f, 38f), Mat("Danger"), false);
+        // 2026-12-01 플레이테스트: 협곡 바닥 장식판(회색)은 뺐다 — 동쪽 확장 구역과 같음.
 
         Vector3[] railPoints =
         {
@@ -439,14 +440,15 @@ public static class ToyWorldPrototypeBuilder
 
         Checkpoint("CP_TrainYard_Entry", safety, new Vector3(30f, 2f, 8f));
         Checkpoint("CP_TrainYard", safety, new Vector3(74f, 2f, 30f));
+        // 2026-11-30: Gear는 동쪽 확장 구역의 무지개 다리(동쪽 강둑 북쪽 끝) 너머 받침으로 옮겼다.
         ToyWorldRepairItem item = RepairItem("GOAL_PowerGear", area, ToyWorldRepairItemType.PowerGear,
-            new Vector3(75f, 1.2f, 30f), Mat("Gear"));
+            TrainGearPosition, Mat("Gear"));
         return new BranchRefs { item = item };
     }
 
-    private static RailPath CreateTrainRailPath(Transform parent, Vector3[] points, Vector3[] controls)
+    private static RailPath CreateTrainRailPath(Transform parent, Vector3[] points, Vector3[] controls, string name = "RailPath_TrainYard")
     {
-        GameObject pathObject = new GameObject("RailPath_TrainYard", typeof(RailPath), typeof(RailTrackVisual));
+        GameObject pathObject = new GameObject(name, typeof(RailPath), typeof(RailTrackVisual));
         pathObject.transform.SetParent(parent, false);
         RailPath path = pathObject.GetComponent<RailPath>();
 
@@ -511,6 +513,195 @@ public static class ToyWorldPrototypeBuilder
         anchorObject.GetComponent<Renderer>().sharedMaterial = Mat("Wire");
         ThreadAnchor anchor = anchorObject.AddComponent<ThreadAnchor>();
         anchor.connectRange = 7f;
+    }
+
+    // ───────────────────────── 기차 마당 동쪽 확장 (2026-11-30, 협동 스테이지 초안) ─────────────────────────
+    // 기존 레일카(서쪽→동쪽 강둑)는 그대로 두고 동쪽 강둑에서 새 협곡으로 이어 붙인다.
+    // 구 = 태엽 A·B를 감아 카트 4대 조종 / 정사면체 = 카트 고리에 매달려 갈아타며 벽 2개를 핀으로 오름 /
+    // 정육면체 = 전용 이동판으로 높이 5 받침에 가서 고리 역할 / 골 받침의 발판 → 강둑 북쪽 무지개 다리 10칸 → Gear.
+    // 별도 구역(Branch_TrainYardEast)인 이유: 검증기가 Branch_TrainYard의 레일카를 정확히 1대로 검사한다.
+    // 모든 수치는 측정 전 초안 — 사용자 플레이테스트로 조정한다.
+    private static readonly Vector3 TrainGearPosition = new Vector3(72f, 1.2f, 62f);
+
+    [MenuItem("Tools/The Axiom/Rebuild Train Yard East Extension")]
+    public static void RebuildTrainYardEastMenu()
+    {
+        RebuildTrainYardEastInOpenScene();
+        EditorSceneManager.MarkSceneDirty(SceneManager.GetActiveScene());
+    }
+
+    public static void RebuildTrainYardEastFromCommandLine()
+    {
+        try
+        {
+            Scene scene = EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+            RebuildTrainYardEastInOpenScene();
+            int errors = ToyWorldPrototypeValidator.ValidateScene(false);
+            if (errors > 0) throw new InvalidOperationException($"Map3 validation failed with {errors} error(s).");
+            EditorSceneManager.MarkSceneDirty(scene);
+            EditorSceneManager.SaveScene(scene, ScenePath);
+            Debug.Log("[ToyWorldBuilder] Train Yard East extension rebuilt and validated.");
+        }
+        catch (Exception exception)
+        {
+            Debug.LogException(exception);
+            throw;
+        }
+    }
+
+    private static void RebuildTrainYardEastInOpenScene()
+    {
+        // 색을 다시 쓰지 않고 기존 머티리얼만 읽는다(LoadMaterials는 아트 패스가 바꾼 색을 덮어쓴다).
+        Materials.Clear();
+        foreach (string key in new[] { "Ground", "Wall", "Accent", "Dynamic", "Danger", "Rail", "Wire", "Checkpoint", "Jump", "Gold" })
+        {
+            Material material = AssetDatabase.LoadAssetAtPath<Material>(MaterialFolder + "/TW_" + key + ".mat");
+            if (material == null) throw new InvalidOperationException("Missing Map3 material TW_" + key);
+            Materials[key] = material;
+        }
+
+        GameObject root = GameObject.Find("Map3_ToyWorld_Root");
+        if (root == null) throw new InvalidOperationException("Map3_ToyWorld_Root is missing — open Map3_ToyWorld first.");
+        Transform areas = root.transform.Find("Generated/Areas");
+        Transform safety = root.transform.Find("Generated/CheckpointsAndResetVolumes");
+        if (areas == null || safety == null) throw new InvalidOperationException("Map3 generated roots are incomplete.");
+
+        Transform old = areas.Find("Branch_TrainYardEast");
+        if (old != null) UnityEngine.Object.DestroyImmediate(old.gameObject);
+        DestroyNamedChild(safety, "CP_TrainEast_Wall1");
+        DestroyNamedChild(safety, "CP_TrainEast_Start");
+        BuildTrainYardEast(areas, safety);
+
+        Transform gear = areas.Find("Branch_TrainYard/GOAL_PowerGear");
+        if (gear == null) throw new InvalidOperationException("GOAL_PowerGear is missing.");
+        gear.position = TrainGearPosition;
+        Transform oldCanyon = areas.Find("Branch_TrainYard/VIS_TrainCanyonDanger");
+        if (oldCanyon != null) UnityEngine.Object.DestroyImmediate(oldCanyon.gameObject);
+
+        ToyWorldArtDirector.ApplyTrainYardEast(root.transform.Find("Generated"));
+    }
+
+    private static void BuildTrainYardEast(Transform areas, Transform safety)
+    {
+        Transform area = Node("Branch_TrainYardEast", areas);
+        // 2026-12-01 플레이테스트: 협곡 바닥 장식판(회색)은 뺐다 — 떨어지면 RESET_PlayerOutOfBounds(-8.5)가 받는다.
+        Checkpoint("CP_TrainEast_Start", safety, new Vector3(73f, 2f, 16f));
+
+        // 지형: 벽 1(윗면 5), 벽 2(윗면 8), 골 받침(윗면 4), Gear 받침(윗면 0).
+        // 2026-11-30 플레이테스트 3차: 벽 2를 2 낮추고(레일 3·레일 4 끝도 함께), 골 받침을 x+10·y+4.
+        // 2026-11-30 플레이테스트: 정육면체 받침은 뺐다 — 정육면체는 이동판 위에 선 채로 고리가 된다.
+        Box("GEO_TrainEast_Wall1", area, new Vector3(103.5f, -0.5f, 15f), new Vector3(5f, 11f, 10f), Mat("Wall"));
+        Box("GEO_TrainEast_Wall2", area, new Vector3(139.5f, 0f, 24f), new Vector3(5f, 16f, 12f), Mat("Wall"));
+        Box("GEO_TrainEast_GoalFloor", area, new Vector3(173f, 0.75f, 9f), new Vector3(10f, 6.5f, 14f), Mat("Ground"));
+        Box("GEO_TrainEast_GearFloor", area, new Vector3(72f, -0.5f, 62f), new Vector3(6f, 1f, 6f), Mat("Ground"));
+
+        // 태엽 A(카트 1·2), B(카트 3·4) — 동쪽 강둑 위, 구가 출발 지점에서 둘 다 감는다(휠 범위 3보다 멀리 떨어뜨림).
+        WindupAxle axleA = TrainEastAxle("WindupAxle_TrainEast_A", area, new Vector3(77f, 0f, 13f));
+        WindupAxle axleB = TrainEastAxle("WindupAxle_TrainEast_B", area, new Vector3(77f, 0f, 19f));
+
+        // 태엽 A: 레일 1(높이 0, 16) → 벽 1 앞에서 끝. 레일 2(높이 5, 18)는 벽 1 위에서 시작해 넓은 틈(벽 2까지 8) 앞에서 끝.
+        // 같은 태엽이라 둘이 함께 움직인다 — 정방향(카트 1이 벽 1 앞까지) → 역방향(카트 2를 벽 1 위로 불러옴) → 정방향.
+        TrainEastCart("DYN_TrainEast_Cart1", area, axleA, "RailPath_TrainEast_1",
+            new Vector3(81f, 0.35f, 14f), new Vector3(97f, 0.35f, 14f));
+        TrainEastCart("DYN_TrainEast_Cart2", area, axleA, "RailPath_TrainEast_2",
+            new Vector3(104f, 5.35f, 15f), new Vector3(112f, 5.35f, 16f), new Vector3(119f, 5.35f, 23f));
+
+        // 태엽 B: 레일 3(높이 8, 약 35, 김)은 벽 2 위에서 출발. 레일 4(약 29, 짧음)는 골 받침에서 출발해 레일 3 끝 아래(높이차 3)에서 끝.
+        // 정방향(휠 위로 = +, 두 카트가 모임): 카트 4가 먼저 와서 서고, 정사면체를 단 카트 3이 그 위에 도착 → 갈아탐
+        // → 역방향(휠 아래로, 멀어짐): 카트 4가 골 받침으로 돌아간다. 레일 3이 레일 4보다 길어야 이 순서가 성립한다.
+        TrainEastCart("DYN_TrainEast_Cart3", area, axleB, "RailPath_TrainEast_3",
+            new Vector3(139.5f, 8.35f, 20f), new Vector3(139.5f, 8.35f, 36f), new Vector3(148f, 8.35f, 40f), new Vector3(156f, 8.35f, 34f));
+        TrainEastCart("DYN_TrainEast_Cart4", area, axleB, "RailPath_TrainEast_4",
+            new Vector3(173f, 4.35f, 9f), new Vector3(164f, 4.85f, 20f), new Vector3(154f, 5.35f, 31f));
+
+        // 정육면체 고리 — 씬에 하나만 두는 전역 컴포넌트라 맵3 어디서든 정육면체가 닻이 된다.
+        new GameObject("DreamThreadCubeAnchor_Map3").transform.SetParent(area, false);
+        area.Find("DreamThreadCubeAnchor_Map3").gameObject.AddComponent<ThreadCubeAnchor>();
+
+        // 정육면체 전용 이동판(정육면체 기본 크기 1×1 발판): 강둑 동쪽 끝(윗면 0) → 공중 도착점(윗면 5).
+        // 2026-11-30 플레이테스트 2차: 벽 2를 x+10(서면 137)으로 밀고, 도착점은 레일 2 끝(119,23)과 벽 2 서면의 중간.
+        // 2026-12-01: 정사면체가 벽 1 위 스위치를 밟고 있는 동안만 도착점 쪽으로 가고, 떼면 선다.
+        // 10초 동안 안 밟으면 속도 2로 출발점에 돌아간다. 탑승 조건 없음, 동승도 막지 않는다(사용자 결정).
+        GameObject switchRoot = new GameObject("TRG_TrainEast_TetraOnWall1");
+        switchRoot.transform.SetParent(area, false);
+        switchRoot.transform.position = new Vector3(102.5f, 5.4f, 18.5f);
+        BoxCollider switchTrigger = switchRoot.AddComponent<BoxCollider>();
+        switchTrigger.size = new Vector3(2f, 0.8f, 2f);
+        switchTrigger.isTrigger = true;
+        // 윗면 5.16 — 벽 꾸미기의 WallCap(윗면 5.1) 위로 나오게.
+        GameObject switchPlate = Box("VIS_TrainEast_TetraSwitchPlate", switchRoot.transform, new Vector3(102.5f, 5.08f, 18.5f),
+            new Vector3(2f, 0.16f, 2f), Mat("Jump"), false, false, true);
+        CoopSwitch tetraSwitch = switchRoot.AddComponent<CoopSwitch>();
+        tetraSwitch.kind = PlayerShapeStats.ShapeKind.Tetrahedron;
+        tetraSwitch.hold = true;
+        tetraSwitch.indicator = switchPlate.GetComponentInChildren<Renderer>();
+        tetraSwitch.readyMaterial = Mat("Checkpoint");
+
+        Vector3 pickup = new Vector3(80.5f, -0.3f, 30f);
+        GameObject shuttle = Box("PLATFORM_TrainEast_CubeShuttle", area, pickup, new Vector3(1f, 0.6f, 1f), Mat("Dynamic"));
+        Rigidbody shuttleBody = shuttle.AddComponent<Rigidbody>();
+        shuttleBody.isKinematic = true;
+        shuttleBody.useGravity = false;
+        CoopPlatform platform = shuttle.AddComponent<CoopPlatform>();
+        platform.passengers = new[] { PlayerShapeStats.ShapeKind.Cube };
+        platform.requires = new[] { tetraSwitch };
+        platform.pickup = pickup;
+        platform.destination = new Vector3(128f, 4.7f, 23.5f);
+        platform.holdToMove = true;
+        platform.speed = 3f;
+        platform.idleReturnDelay = 10f;
+        platform.returnSpeed = 2f;
+
+        // 벽 1 위 체크포인트는 2026-11-30 플레이테스트 후 뺐다(재생성 시 옛 것은 RebuildTrainYardEastInOpenScene이 지운다).
+
+        // 무지개 다리: 발판은 골 받침에만, 다리 10칸(2×2)은 동쪽 강둑 북쪽 끝(z 39)에서 Gear 받침까지.
+        // 2026-12-01: 카트 4 정지 위치(173,9)와 겹쳐서 동쪽으로 3 옮김(골 받침 동쪽 끝 x 178 안).
+        GameObject pad = Box("TRG_TrainEast_BridgePad", area, new Vector3(176f, 4.05f, 9f), new Vector3(2f, 0.1f, 2f),
+            AssetDatabase.LoadAssetAtPath<Material>("Assets/RainbowBridgeSystem/Materials/RainbowBridge_Switch_Mat.mat"), true, true);
+        Material segmentMaterial = AssetDatabase.LoadAssetAtPath<Material>("Assets/RainbowBridgeSystem/Materials/RainbowBridge_Segment_Mat.mat");
+        GameObject[] segments = new GameObject[10];
+        for (int i = 0; i < segments.Length; i++)
+        {
+            segments[i] = Box("GEO_TrainEast_BridgeSegment_" + (i + 1), area, new Vector3(72f, -0.1f, 40f + i * 2f),
+                new Vector3(2f, 0.2f, 2f), segmentMaterial);
+            segments[i].GetComponent<Collider>().enabled = false;
+            segments[i].GetComponentInChildren<Renderer>().enabled = false;
+        }
+        RainbowBridgeSwitch bridge = pad.AddComponent<RainbowBridgeSwitch>();
+        bridge.targetObjects = segments;
+        bridge.activatorRequiresHold = true;
+    }
+
+    private static WindupAxle TrainEastAxle(string name, Transform parent, Vector3 position)
+    {
+        GameObject axleObject = WindupAxleMenuItem.CreateWindupAxleAt(position);
+        axleObject.name = name;
+        axleObject.transform.SetParent(parent, true);
+        WindupAxle axle = axleObject.GetComponent<WindupAxle>();
+        axle.crank.GetComponent<BoxCollider>().isTrigger = true;
+        ToyWorldTrainAxleInput input = axle.crank.gameObject.AddComponent<ToyWorldTrainAxleInput>();
+        input.axle = axle;
+        input.deltaPerHit = 1f;
+        return axle;
+    }
+
+    private static void TrainEastCart(string name, Transform parent, WindupAxle axle, string pathName, params Vector3[] points)
+    {
+        RailPath path = CreateTrainRailPath(parent, points, Array.Empty<Vector3>(), pathName);
+        CreateTrainRailBed(parent, path, 8, 3.6f);
+
+        GameObject cartObject = RailCartMenuItem.CreateRailCartAt(points[0]);
+        cartObject.name = name;
+        cartObject.transform.SetParent(parent, true);
+        cartObject.transform.rotation = Quaternion.LookRotation(path.Tangent(0, 0f), Vector3.up);
+        RailCart cart = cartObject.GetComponent<RailCart>();
+        if (cart.path != null) UnityEngine.Object.DestroyImmediate(cart.path.gameObject);
+        cart.path = path;
+        cart.axle = axle;
+        cart.maxSpeed = 5.5f;
+        cart.releaseDelay = 3f;
+        cart.GetComponent<Rigidbody>().interpolation = RigidbodyInterpolation.Interpolate;
+        CreateTrainCartAnchor(cartObject.transform);
     }
 
     private static BranchRefs BuildDollHouse(Transform areas, Transform shared, Transform safety)
@@ -1010,10 +1201,9 @@ public static class ToyWorldPrototypeBuilder
 
     private static void EnsureFolders()
     {
-        EnsureFolder("Assets", "Map3ToyWorld");
-        EnsureFolder("Assets/Map3ToyWorld", "Scenes");
-        EnsureFolder("Assets/Map3ToyWorld", "Materials");
-        EnsureFolder("Assets/Map3ToyWorld", "Validation");
+        EnsureFolder("Assets/Scenes", "Map3_ToyWorld");
+        EnsureFolder("Assets/Scenes/Map3_ToyWorld", "Materials");
+        EnsureFolder("Assets/Scenes/Map3_ToyWorld", "Validation");
     }
 
     private static void EnsureFolder(string parent, string child)

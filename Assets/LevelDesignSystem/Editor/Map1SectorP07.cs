@@ -16,7 +16,7 @@ internal static partial class Map1SectorUpgrade
             pedestal.Find("P07_Cube_Pedestal_Collision").position;
         pedestal.gameObject.SetActive(true);
         Box(sector, "P07_AnchorApproach", At(-4.4f, 5.85f, 224f), new Vector3(3.4f, 0.6f, 1.4f), stone);
-        Map1CoopSwitch dock = Switch(sector, "P07_Cube_Dock", At(-4.4f, 7.23f, 225.5f),
+        CoopSwitch dock = Switch(sector, "P07_Cube_Dock", At(-4.4f, 7.23f, 225.5f),
             new Vector3(2.5f, 0.85f, 2.45f), ShapeKind.Cube);
 
         // The lower shelf gives the sphere space to release the cube's thread and run up to the leap.
@@ -27,7 +27,7 @@ internal static partial class Map1SectorUpgrade
         dock.reveal = new[] { swingShelf, launchLip };
         swingShelf.SetActive(false);
         launchLip.SetActive(false);
-        Map1CoopSwitch release = Switch(sector, "P07_Sphere_Release", At(-4.4f, 6.26f, 236.4f),
+        CoopSwitch release = Switch(sector, "P07_Sphere_Release", At(-4.4f, 6.26f, 236.4f),
             new Vector3(2.6f, 0.85f, 2.1f), ShapeKind.Sphere);
         release.requires = new[] { dock };
 
@@ -37,7 +37,7 @@ internal static partial class Map1SectorUpgrade
         Transform catchAnchor = sector.Find("P07_CatchAnchor");
         catchAnchor.position = At(0.8f, 8.85f, 231.1f);
         Box(sector, "P07_Tetra_HighLedge", At(0.8f, 7.22f, 235.25f), new Vector3(3f, 0.6f, 2.2f), stone);
-        Map1CoopSwitch brace = Switch(sector, "P07_Tetra_BridgeBrace", At(0.8f, 8.02f, 235.25f),
+        CoopSwitch brace = Switch(sector, "P07_Tetra_BridgeBrace", At(0.8f, 8.02f, 235.25f),
             new Vector3(2.5f, 0.9f, 1.8f), ShapeKind.Tetrahedron);
         brace.requires = new[] { release };
 
@@ -82,7 +82,7 @@ internal static partial class Map1SectorUpgrade
         Transform highLedge = sector.Find("P07_Tetra_HighLedge");
         highLedge.position = At(.8f, 11.4f, 239.12f);
         ColorDeck(highLedge.name, tetraColor);
-        var brace = sector.Find("P07_Tetra_BridgeBrace").GetComponent<Map1CoopSwitch>();
+        var brace = sector.Find("P07_Tetra_BridgeBrace").GetComponent<CoopSwitch>();
         brace.transform.position = At(.8f, 12.14f, 239.12f);
 
         // Shorten the sphere shelf from the near side so it is no longer a convenient cube step.

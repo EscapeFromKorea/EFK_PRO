@@ -3,15 +3,20 @@ using System.Collections.Generic;
 using UnityEngine;
 
 [RequireComponent(typeof(Rigidbody), typeof(BoxCollider))]
-public sealed class Map1CoopPlatform : MonoBehaviour
+public sealed class CoopPlatform : MonoBehaviour
 {
-    public Map1CoopSwitch call;
-    public Map1CoopSwitch depart;
-    public Map1CoopSwitch[] requires = Array.Empty<Map1CoopSwitch>();
+    public CoopSwitch call;
+    public CoopSwitch depart;
+    public CoopSwitch[] requires = Array.Empty<CoopSwitch>();
     public PlayerShapeStats.ShapeKind[] passengers = Array.Empty<PlayerShapeStats.ShapeKind>();
     public Vector3 pickup;
     public Vector3 destination;
     public float speed = 2f;
+    [Tooltip("켜면 requires가 모두 켜진 동안만 destination 쪽으로 가고, 꺼지면 그 자리에 선다. idleReturnDelay초 동안 안 켜지면 returnSpeed로 pickup에 돌아간다. 탑승·call·depart 조건은 안 본다. 꺼짐(기본) = 맵1 동작 그대로.")]
+    public bool holdToMove;
+    public float idleReturnDelay = 10f;
+    public float returnSpeed = 2f;
+    private float idleTime;
 
     private enum Journey { Parked, ToPickup, Boarding, ToDestination, Arrived }
     private Journey journey;
@@ -36,17 +41,21 @@ public sealed class Map1CoopPlatform : MonoBehaviour
         // 참가자 PC: 자세와 탑승자 이동은 MpBodySync가 맡는다(LiftPlatform과 같음). 여기서도 옮기면 2배로 밀린다.
         if (MpSync.IsClient) return;
         int boarding = FindRiders();
+        if (holdToMove)
+        {
+            HoldDrive();
+            return;
+        }
 
         if (journey == Journey.Parked && call.IsSet) journey = Journey.ToPickup;
         int required = PassengerMask();
         int present = boarding & required;
         bool ready = hasDelivered ? present != 0 : present == required;
         if (journey == Journey.Boarding && (depart == null || depart.IsSet) &&
-            Map1CoopSwitch.AllSet(requires) && ready)
+            CoopSwitch.AllSet(requires) && ready)
             journey = Journey.ToDestination;
         if (journey == Journey.Arrived && riders.Count == 0 && PassengerNearPickup())
             journey = Journey.ToPickup;
-
         if (journey != Journey.ToPickup && journey != Journey.ToDestination) return;
         Vector3 target = journey == Journey.ToPickup ? pickup : destination;
         Vector3 next = Vector3.MoveTowards(body.position, target, speed * Time.fixedDeltaTime);
@@ -57,6 +66,17 @@ public sealed class Map1CoopPlatform : MonoBehaviour
             journey = journey == Journey.ToPickup ? Journey.Boarding : Journey.Arrived;
             hasDelivered |= journey == Journey.Arrived;
         }
+    }
+
+    private void HoldDrive()
+    {
+        bool held = CoopSwitch.AllSet(requires);
+        idleTime = held ? 0f : idleTime + Time.fixedDeltaTime;
+        if (!held && idleTime < idleReturnDelay) return;
+        Vector3 target = held ? destination : pickup;
+        Vector3 next = Vector3.MoveTowards(body.position, target, (held ? speed : returnSpeed) * Time.fixedDeltaTime);
+        Carry(next - body.position);
+        body.MovePosition(next);
     }
 
     private int FindRiders()

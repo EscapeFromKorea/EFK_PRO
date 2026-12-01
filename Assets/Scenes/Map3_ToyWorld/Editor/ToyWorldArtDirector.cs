@@ -87,6 +87,42 @@ public static class ToyWorldArtDirector
         AssetDatabase.SaveAssets();
     }
 
+    // 기차 마당 동쪽 확장 전용 패스(2026-11-30). 다른 구역은 건드리지 않는다.
+    public static void ApplyTrainYardEast(Transform generated)
+    {
+        if(generated==null) throw new ArgumentNullException(nameof(generated));
+        Transform east=generated.Find("Areas/Branch_TrainYardEast");
+        if(east==null) throw new InvalidOperationException("Branch_TrainYardEast is missing.");
+        string physicsBefore=PhysicsSignature(east);
+        foreach(Transform t in east.GetComponentsInChildren<Transform>(true))
+            if(t!=null && t!=east && t.name==ArtName) UnityEngine.Object.DestroyImmediate(t.gameObject);
+        Transform oldArt=east.Find(ArtName);
+        if(oldArt!=null) UnityEngine.Object.DestroyImmediate(oldArt.gameObject);
+
+        batches.Clear(); Prepare();
+        foreach(BoxCollider box in east.GetComponentsInChildren<BoxCollider>(true))
+            if(!box.isTrigger && box.GetComponent<PlayerMover>()==null) DressSolid(box);
+        foreach(ThreadAnchor anchor in east.GetComponentsInChildren<ThreadAnchor>(true)) DressThreadAnchor(anchor);
+        DressTrainYardEast(east);
+
+        foreach(Transform batch in batches)
+        {
+            string key=Hash128.Compute(HierarchyPath(batch)).ToString();
+            Bake(batch,Folder+"/Baked/Dress_"+key+".asset");
+        }
+        if(physicsBefore!=PhysicsSignature(east))
+            throw new InvalidOperationException("Train Yard East art pass changed gameplay physics configuration.");
+        AssetDatabase.SaveAssets();
+    }
+
+    private static void DressTrainYardEast(Transform east)
+    {
+        if(east==null) return;
+        // 기존 동쪽 강둑의 새 협곡 쪽 가장자리(x 80)에 기존 협곡과 같은 경고 무늬.
+        for(float z=2;z<39;z+=1.6f)
+            Part("GapWarning",Geometry(east),new Vector3(79.75f,.055f,z),new Vector3(.42f,.025f,.78f),"Coral","Bevel",Quaternion.Euler(0,25,0));
+    }
+
     private static Transform Art(Transform owner)
     {
         Transform root=owner.Find(ArtName);
@@ -118,6 +154,8 @@ public static class ToyWorldArtDirector
     {
         Transform t=box.transform; string n=t.name; Vector3 s=box.size;
         if(n.StartsWith("RESET_") || n.StartsWith("CP_") || n.StartsWith("TRG_")) return;
+        // 무지개 다리 칸은 RainbowBridgeSwitch가 투명 머티리얼 알파로 나타내고 숨긴다 — 재질을 바꾸면 페이드가 깨진다.
+        if(n.Contains("BridgeSegment")) return;
         Transform g=Geometry(t);
         bool doll=HierarchyPath(t).Contains("DollHouse");
         bool toy=n.Contains("ToyBox")||n.Contains("BrokenShelf");
@@ -135,7 +173,8 @@ public static class ToyWorldArtDirector
         else if(wall)
         {
             Skin(t,s,toy?"WoodDark":doll?"Rose":"Mortar");
-            WallSurface(g,s,toy,doll);
+            // 기차 마당 동쪽의 벽은 정사면체가 오르고 카트가 윗면에 서는 절벽이라 윗면 총안(Battlement)을 두지 않는다.
+            WallSurface(g,s,toy,doll,!n.Contains("TrainEast"));
         }
         else if(n.Contains("VisibleRail"))
         {
@@ -183,7 +222,7 @@ public static class ToyWorldArtDirector
             // Axles stay below the physical board, not on a new blocking support.
             Part("Axle",g,new Vector3(0,-s.y*.5f-.1f,0),new Vector3(.45f,s.x+.3f,.45f),"Gold","Cylinder",Quaternion.Euler(0,0,90));
         }
-        else if(t.GetComponent<LiftPlatform>()!=null || t.GetComponent<CloudTrampoline>()!=null)
+        else if(t.GetComponent<LiftPlatform>()!=null || t.GetComponent<CloudTrampoline>()!=null || t.GetComponent<CoopPlatform>()!=null)
         {
             Skin(t,s,"Teal"); EdgeBand(g,s,"Gold"); CornerBolts(g,s,"GoldLight");
             Part("Deck",g,new Vector3(0,s.y*.5f-.025f,0),new Vector3(s.x*.89f,.08f,s.z*.87f),"TealLight");
@@ -253,7 +292,7 @@ public static class ToyWorldArtDirector
         }
     }
 
-    private static void WallSurface(Transform g,Vector3 s,bool wood,bool doll)
+    private static void WallSurface(Transform g,Vector3 s,bool wood,bool doll,bool battlements=true)
     {
         bool alongX=s.x>s.z; float length=alongX?s.x:s.z; float depth=alongX?s.z:s.x;
         int rows=Mathf.Max(1,Mathf.RoundToInt(s.y/(doll?3f:wood?1.5f:1.1f)));
@@ -274,7 +313,7 @@ public static class ToyWorldArtDirector
                 Part("WallpaperStar",face,new Vector3(x,0,side*.095f),new Vector3(.55f,.55f,.055f),"Gold","Star");
         }
         Part("WallCap",g,new Vector3(0,s.y*.5f,0),new Vector3(s.x+.1f,.2f,s.z+.1f),wood?"WoodDark":"Ivory");
-        if(!wood&&!doll && s.y>4)
+        if(battlements && !wood&&!doll && s.y>4)
         {
             for(float p=-length*.5f+.5f;p<length*.5f;p+=2)
                 Part("Battlement",g,new Vector3(alongX?p:0,s.y*.5f+.42f,alongX?0:p),new Vector3(alongX?.85f:s.x,.75f,alongX?s.z:.85f),"StoneLight");
@@ -389,6 +428,7 @@ public static class ToyWorldArtDirector
         for(float z=5;z<32;z+=3)
             Part("FortEdgeStone",Geometry(fort),new Vector3(-55.25f,.35f,z),new Vector3(.45f,.7f,2.8f),"StoneWarm");
         DressTrainYard(areas.Find("Branch_TrainYard"));
+        DressTrainYardEast(areas.Find("Branch_TrainYardEast"));
         Transform doll=areas.Find("Branch_DollHouse");
         // Furniture is recessed into the back wall. It never occupies a traversal landing.
         Place("Bookcase",Art(doll),new Vector3(26,6,-44.8f),new Vector3(1.25f,1.2f,.55f),Quaternion.Euler(0,180,0));
@@ -422,8 +462,6 @@ public static class ToyWorldArtDirector
 
     private static void DressTrainYard(Transform train)
     {
-        Transform canyon=train.Find("VIS_TrainCanyonDanger");
-        Skin(canyon,new Vector3(23,.4f,38),"Slate");
         for(int side=-1;side<=1;side+=2)
             for(float z=2;z<39;z+=1.6f)
                 Part("GapWarning",Geometry(train),new Vector3(52.5f+side*11.25f,.055f,z),new Vector3(.42f,.025f,.78f),"Coral","Bevel",Quaternion.Euler(0,side*25,0));
