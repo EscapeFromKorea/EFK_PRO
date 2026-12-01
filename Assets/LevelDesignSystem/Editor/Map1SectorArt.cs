@@ -30,7 +30,7 @@ internal static partial class Map1SectorUpgrade
         var texts = scene.GetRootGameObjects().SelectMany(root => root.GetComponentsInChildren<TextMesh>(true)).ToArray();
         var labels = texts.Select(text => text.gameObject).ToHashSet();
         foreach (var root in scene.GetRootGameObjects())
-            foreach (var control in root.GetComponentsInChildren<Map1CoopSwitch>(true))
+            foreach (var control in root.GetComponentsInChildren<CoopSwitch>(true))
                 control.reveal = control.reveal.Where(target => target != null && !labels.Contains(target)).ToArray();
         foreach (GameObject label in labels)
             Object.DestroyImmediate(label);
@@ -81,7 +81,7 @@ internal static partial class Map1SectorUpgrade
 
         Physics.SyncTransforms();
         foreach (Transform sector in new[] { p05, p06, p07, p09 })
-            foreach (var control in sector.GetComponentsInChildren<Map1CoopSwitch>(true))
+            foreach (var control in sector.GetComponentsInChildren<CoopSwitch>(true))
                 DressControl(control, shapes[Shape.Cube], shapes[control.kind]);
     }
 
@@ -110,7 +110,7 @@ internal static partial class Map1SectorUpgrade
         }
     }
 
-    private static void DressControl(Map1CoopSwitch control, Mesh cube, Mesh mark)
+    private static void DressControl(CoopSwitch control, Mesh cube, Mesh mark)
     {
         Transform target = control.indicator.transform;
         Transform plate = target.parent;

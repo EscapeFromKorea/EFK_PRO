@@ -24,9 +24,18 @@ public class PlayerJump : MonoBehaviour
     [Tooltip("바닥으로 인정할 레이어 마스크")]
     public LayerMask groundLayer = ~0;
 
+    // [2026-11-30] 시소·회전판 위에서 점프를 연타하면 판이 하중을 거의 못 느껴(공중엔 접촉이 없다) 기믹을
+    // 무시하고 건널 수 있었다. 점프는 속도를 대입할 뿐이라 발로 차는 반작용이 판에 전혀 안 갔다 — 그걸 준다.
+    // 움직이는 물리 바닥(키네마틱이 아닌 Rigidbody)에만 작용하고 고정 바닥에는 아무 영향이 없다. 세 도형 공통.
+    [Header("점프 반작용")]
+    [Tooltip("점프할 때 밟고 있던 움직이는 바닥(시소·회전판 등)을 발 아래 지점에서 아래로 미는 충격의 배율. " +
+             "1 = 운동량 보존(질량 × 점프로 바뀐 수직 속도). 0이면 예전처럼 반작용 없음. 0.8은 2026-11-30 플레이테스트로 정한 값.")]
+    [Min(0f)] public float groundReactionScale = 0.8f;
+
     private Rigidbody rb;
     private PlayerMover mover;
     private PlayerShapeController shapeController;
+    private PlayerGroundContact groundContact;
     private bool jumpQueued;
 
     void Awake()
@@ -34,6 +43,7 @@ public class PlayerJump : MonoBehaviour
         rb = GetComponent<Rigidbody>();
         mover = GetComponent<PlayerMover>();
         shapeController = GetComponent<PlayerShapeController>();
+        groundContact = GetComponentInChildren<PlayerGroundContact>();
 
         if (shapeController == null)
             groundLayer &= ~(1 << gameObject.layer);
@@ -64,7 +74,19 @@ public class PlayerJump : MonoBehaviour
 
         if (!IsGrounded()) return;
 
+        float vyBefore = rb.linearVelocity.y;
         LaunchToHeight(jumpHeight);
+        PushGround(rb.linearVelocity.y - vyBefore);
+    }
+
+    /// <summary>스스로 뛴 점프의 반작용을 밟고 있던 바닥에 준다(점프대·시소 발사 같은 외부 발사는 해당 없음).</summary>
+    private void PushGround(float deltaVy)
+    {
+        if (groundReactionScale <= 0f || deltaVy <= 0f || groundContact == null) return;
+        Collider ground = groundContact.GroundCollider;
+        Rigidbody body = ground != null ? ground.attachedRigidbody : null;
+        if (body == null || body == rb) return;
+        MpBodySync.PushDown(body, groundContact.GroundPoint, rb.mass * deltaVy * groundReactionScale);
     }
 
     private bool IsGrounded()

@@ -6,7 +6,7 @@ using UnityEngine;
 // Local, deterministic 3D authoring. No downloaded models, textures, shaders or gameplay scripts.
 public static class ToyWorldArtKit
 {
-    public const string Folder = "Assets/Map3ToyWorld/Art";
+    public const string Folder = "Assets/Scenes/Map3_ToyWorld/Art";
     private static readonly Dictionary<string, Material> materials = new Dictionary<string, Material>();
     private static readonly Dictionary<string, Mesh> meshes = new Dictionary<string, Mesh>();
     public static Material Mat(string key) => materials[key];

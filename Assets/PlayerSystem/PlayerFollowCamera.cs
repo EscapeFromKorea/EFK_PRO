@@ -82,15 +82,17 @@ public class PlayerFollowCamera : MonoBehaviour
     // ViewYaw로 이동 방향 계산에 쓰이고, 시선은 "카메라→시선점"이라 같은 직선 위에서 당겨도 방향이
     // 그대로다(회전 계산을 다시 안 읽으므로 2026-09-15에 없앤 화면 울렁임이 되살아나지 않는다).
     // 당기는 쪽은 즉시, 풀어주는 쪽만 returnSpeed로 부드럽게 — 모서리에서 판정이 깜빡여도 카메라가
-    // 앞뒤로 왕복하지 못한다. 대상은 blockerLayerName 레이어의 비트리거 콜라이더뿐이라 플레이어·낙석·
-    // 트리거(포탈·버블·구름)는 자동으로 빠진다. 씬의 고정 지형에 이 레이어를 지정해야 작동한다.
+    // 앞뒤로 왕복하지 못한다.
+    // [2026-11-30] 대상을 "CameraBlocker 레이어"에서 "모든 레이어의 비트리거 콜라이더"로 넓혔다 — 레이어
+    // 지정이 맵2 일부(228개)에만 돼 있어 맵1·3은 벽을 그대로 통과했다(맵4는 Lab_CameraOcclusion이 같은
+    // 방식으로 따로 막고 있었다). 빠지는 것: 트리거(포탈·버블·구름), PlayerMover 아래 콜라이더(내 도형·
+    // 다른 플레이어), 키네마틱이 아닌 Rigidbody(낙석·밀 수 있는 블록 — 움직이는 물체에 카메라가 튀지 않게).
     [Header("지형 가림 방지 (CameraCollision PRD)")]
     [Tooltip("끄면 기존처럼 지형을 무시하고 궤도 위치 그대로 간다.")]
     public bool enableTerrainAvoidance = true;
 
-    [Tooltip("카메라가 지형 앞으로 당겨질 때 막는 대상 레이어 이름. 이 레이어를 씬의 벽·천장·바닥·계단 같은 " +
-             "고정 지형에 지정해야 한다(플레이어·낙석·트리거에는 지정하지 않는다). 지정이 빠진 지형은 카메라가 " +
-             "그대로 통과한다. 프로젝트에 이 이름의 레이어가 없으면 기능이 꺼진다.")]
+    [Tooltip("[2026-11-30부터 사용 안 함] 예전엔 이 레이어만 막았다. 지금은 모든 레이어를 막는다. " +
+             "맵2 빌더가 이 필드에 값을 써서 남겨 둔다.")]
     public string blockerLayerName = "CameraBlocker";
 
     [Tooltip("카메라 근접면이 지형에 파고들지 않게 하는 검사 구의 반지름(Unit). 곧 벽과 카메라 사이 " +
@@ -101,7 +103,7 @@ public class PlayerFollowCamera : MonoBehaviour
              "항상 즉시다. [임시값 — PRD §7 미정, 실측 후 조정]")]
     public float returnSpeed = 6f;
 
-    private int blockerMask;
+    private readonly RaycastHit[] blockerHits = new RaycastHit[32];
     private float currentDistance = float.PositiveInfinity; // 시선점→카메라 실제 거리. +inf = 보간 상태 없음.
     // ═══════════ [지형 가림 방지 끝] ═══════════
 
@@ -252,14 +254,14 @@ public class PlayerFollowCamera : MonoBehaviour
     void Awake()
     {
         instance = this;
-        blockerMask = LayerMask.GetMask(blockerLayerName); // 없는 레이어 이름이면 0 → 기능 꺼짐
     }
 
-    private bool AnyBlockerCollider()
+    /// <summary>카메라를 막는 콜라이더인가 — 플레이어 도형과 움직이는 물리 물체는 빼고 나머지 전부.</summary>
+    private static bool BlocksCamera(Collider c)
     {
-        foreach (Collider c in FindObjectsByType<Collider>(FindObjectsSortMode.None))
-            if (!c.isTrigger && ((1 << c.gameObject.layer) & blockerMask) != 0) return true;
-        return false;
+        Rigidbody rb = c.attachedRigidbody;
+        if (rb != null && !rb.isKinematic) return false;
+        return c.GetComponentInParent<PlayerMover>() == null;
     }
 
     /// <summary>시선점→원하는 카메라 위치 사이에 고정 지형이 있으면 그 앞으로 당긴 카메라 위치를 돌려준다.
@@ -270,7 +272,7 @@ public class PlayerFollowCamera : MonoBehaviour
         Vector3 origin = followPoint + Vector3.up * lookHeightOffset;
         Vector3 full = followPoint + rotatedOffset - origin;
         float fullDist = full.magnitude;
-        if (!enableTerrainAvoidance || blockerMask == 0 || fullDist < 0.001f)
+        if (!enableTerrainAvoidance || fullDist < 0.001f)
         {
             currentDistance = float.PositiveInfinity;
             return origin + full;
@@ -278,9 +280,17 @@ public class PlayerFollowCamera : MonoBehaviour
 
         Vector3 dir = full / fullDist;
         float allowed = fullDist;
-        if (Physics.SphereCast(origin, collisionRadius, dir, out RaycastHit hit, fullDist,
-                               blockerMask, QueryTriggerInteraction.Ignore))
-            allowed = hit.distance;
+        int count = Physics.SphereCastNonAlloc(origin, collisionRadius, dir, blockerHits, fullDist,
+                                               Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+        for (int i = 0; i < count; i++)
+        {
+            RaycastHit hit = blockerHits[i];
+            // 시작점부터 겹친 콜라이더(distance 0, point 0)는 예전 SphereCast처럼 무시 — 시선점이 낮은 천장에
+            // 살짝 묻혔다고 카메라가 도형 속으로 빨려 들어가지 않게.
+            if (hit.distance <= 0f && hit.point == Vector3.zero) continue;
+            if (hit.distance < allowed && BlocksCamera(hit.collider))
+                allowed = hit.distance;
+        }
 
         if (allowed < currentDistance || returnSpeed <= 0f)
             currentDistance = allowed;
@@ -307,18 +317,6 @@ public class PlayerFollowCamera : MonoBehaviour
         {
             smoothedTargetY = target.position.y;
             smoothedFollowPoint = target.position;   // [mnppi] 첫 프레임 카메라가 원점에서 날아오지 않게
-        }
-
-        // [지형 가림 방지] 레이어가 없거나 지정된 콜라이더가 하나도 없으면 카메라가 지형을 통과한다는 걸
-        // 알린다(PRD §6 "설정 오류를 찾을 수 있어야 한다"). 씬 로드 시점 기준 1회 — 나중에 추가 로드되는
-        // 씬의 지형은 이 검사가 보지 못한다.
-        if (enableTerrainAvoidance)
-        {
-            if (blockerMask == 0)
-                Debug.LogWarning($"[PlayerFollowCamera] '{blockerLayerName}' 레이어가 프로젝트에 없어 지형 가림 방지가 꺼진다.", this);
-            else if (!AnyBlockerCollider())
-                Debug.LogWarning($"[PlayerFollowCamera] '{blockerLayerName}' 레이어를 가진 콜라이더가 씬에 하나도 없다 — " +
-                                 "고정 지형에 이 레이어를 지정하지 않으면 카메라가 벽·바닥을 통과한다.", this);
         }
 
         // ─── [mnppi 추가] 궤도 각도 초기화 + 커서 락 ───

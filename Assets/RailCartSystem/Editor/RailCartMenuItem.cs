@@ -68,6 +68,7 @@ public static class RailCartMenuItem
 
         Material hullMat = new Material(Shader.Find("Standard")) { color = new Color(0.45f, 0.28f, 0.15f) };
         Material wheelMat = new Material(Shader.Find("Standard")) { color = new Color(0.15f, 0.15f, 0.17f) };
+        // [2026-11-30] 카트가 레일 고정 키네마틱으로 바뀌어 아래 마찰 재질은 주행에 더 이상 영향이 없다(이력으로 남김).
         // 지면과 실제로 닿는 콜라이더(바닥판·아래 ContactPad) 전용 저마찰 재질 — CatapultSystem의
         // 손수레(`CatapultMenuItem.CreateLowFrictionMaterial`)와 같은 이유(2026-09-06 추가):
         // 레일카는 railRestoreForce로 레일 옆 이탈을 되돌리는데, 기본 PhysicsMaterial 마찰이 이

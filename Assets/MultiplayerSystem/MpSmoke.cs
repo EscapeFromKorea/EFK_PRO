@@ -405,13 +405,13 @@ public class MpSmoke : MonoBehaviour
     }
 
     // 맵 1 협동 운반대: 탄 채 운반대가 출발하면 몸이 같이 움직여야 한다(수평이 2배로 밀리면 실패).
-    // 멀티는 참가자(슬롯 1)가 타고 서버가 보낸다 — 참가자 PC의 운반은 MpBodySync, 서버·싱글은 Map1CoopPlatform이 맡는다.
-    Map1CoopPlatform coop;
+    // 멀티는 참가자(슬롯 1)가 타고 서버가 보낸다 — 참가자 PC의 운반은 MpBodySync, 서버·싱글은 CoopPlatform이 맡는다.
+    CoopPlatform coop;
     Vector3 coopStart, coopOffset;
 
     IEnumerator CoopBoard(Transform me)
     {
-        coop = FindObjectsByType<Map1CoopPlatform>(FindObjectsSortMode.None).OrderBy(p => p.name).First();
+        coop = FindObjectsByType<CoopPlatform>(FindObjectsSortMode.None).OrderBy(p => p.name).First();
         var deck = coop.GetComponent<BoxCollider>().bounds;
         Put(me, new Vector3(deck.center.x, deck.max.y + 0.8f, deck.center.z));
         yield return new WaitForSecondsRealtime(2f);
@@ -421,8 +421,8 @@ public class MpSmoke : MonoBehaviour
 
     void CoopDrive()
     {
-        if (coop == null) coop = FindObjectsByType<Map1CoopPlatform>(FindObjectsSortMode.None).OrderBy(p => p.name).First();
-        var journey = typeof(Map1CoopPlatform).GetField("journey", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+        if (coop == null) coop = FindObjectsByType<CoopPlatform>(FindObjectsSortMode.None).OrderBy(p => p.name).First();
+        var journey = typeof(CoopPlatform).GetField("journey", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
         journey.SetValue(coop, Enum.ToObject(journey.FieldType, 3)); // ToDestination
     }
 
@@ -686,10 +686,10 @@ public class MpSmoke : MonoBehaviour
         var mp = MpNet.I;
         string code = mp.Session.Code;
         if (MpSync.IsServer)
-            foreach (var sw in FindObjectsByType<Map1CoopSwitch>(FindObjectsSortMode.None))
+            foreach (var sw in FindObjectsByType<CoopSwitch>(FindObjectsSortMode.None))
             {
-                typeof(Map1CoopSwitch).GetMethod("Set", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).Invoke(sw, null);
-                MpSync.Publish((uint)typeof(Map1CoopSwitch).GetField("syncId", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(sw), 0, 1);
+                typeof(CoopSwitch).GetMethod("Set", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).Invoke(sw, null);
+                MpSync.Publish((uint)typeof(CoopSwitch).GetField("syncId", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(sw), 0, 1);
             }
         yield return Barrier("tm-a", slot);
 

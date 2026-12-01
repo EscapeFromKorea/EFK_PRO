@@ -24,7 +24,7 @@ internal static partial class Map1SectorUpgrade
             new Vector3(3.6f, 0.6f, 1.9f), pier);
         Box(sector, "P05_Destination_Pier", new Vector3(6.1f, 3.1f, 175.9f),
             new Vector3(3.6f, 0.6f, 2.2f), pier);
-        Map1CoopSwitch call = Switch(sector, "P05_Cube_Call", new Vector3(6.1f, 3.35f, 156.7f),
+        CoopSwitch call = Switch(sector, "P05_Cube_Call", new Vector3(6.1f, 3.35f, 156.7f),
             new Vector3(2.4f, 0.8f, 1.4f), PlayerShapeStats.ShapeKind.Cube);
 
         Box(sector, "P05_Anchor_Approach", new Vector3(-1.5f, 3.05f, 158.45f),
@@ -35,12 +35,12 @@ internal static partial class Map1SectorUpgrade
             new Vector3(3.8f, 0.6f, 2.6f), ledge);
         Box(sector, "P05_Sphere_Exit_Shelf", new Vector3(3.2f, 3.1f, 175.9f),
             new Vector3(2.5f, 0.6f, 2.2f), ledge);
-        Map1CoopSwitch depart = Switch(sector, "P05_Sphere_Send", new Vector3(2.2f, 4.65f, 165.4f),
+        CoopSwitch depart = Switch(sector, "P05_Sphere_Send", new Vector3(2.2f, 4.65f, 165.4f),
             new Vector3(1.8f, 0.8f, 1.5f), PlayerShapeStats.ShapeKind.Sphere);
 
         Box(sector, "P05_Tetra_High_Shelf", new Vector3(-2.4f, 4.6f, 177.6f),
             new Vector3(3.2f, 0.6f, 2.4f), ledge);
-        Map1CoopSwitch rampSwitch = Switch(sector, "P05_Tetra_Unfold_Ramp",
+        CoopSwitch rampSwitch = Switch(sector, "P05_Tetra_Unfold_Ramp",
             new Vector3(-2.4f, 5.25f, 177.6f), new Vector3(2f, 0.8f, 1.4f),
             PlayerShapeStats.ShapeKind.Tetrahedron);
         GameObject ramp = Box(sector, "P05_Reunion_Ramp", new Vector3(4.7f, 3.35f, 178.35f),
@@ -51,7 +51,7 @@ internal static partial class Map1SectorUpgrade
 
         GameObject shuttle = Box(sector, "P05_Cargo_Shuttle", new Vector3(6.1f, 3.1f, 167f),
             new Vector3(3.35f, 0.6f, 3.35f), cargo);
-        Map1CoopPlatform transport = shuttle.AddComponent<Map1CoopPlatform>();
+        CoopPlatform transport = shuttle.AddComponent<CoopPlatform>();
         transport.call = call;
         transport.depart = depart;
         transport.pickup = new Vector3(6.1f, 2.7f, 160.45f);

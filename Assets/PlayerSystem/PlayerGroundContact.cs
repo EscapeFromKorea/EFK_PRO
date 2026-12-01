@@ -63,6 +63,9 @@ public class PlayerGroundContact : MonoBehaviour
     /// <summary>마지막으로 바닥으로 잡힌 콜라이더(마찰 스티커 판정용). 접지가 끊겨도 값은 남으므로 IsGrounded와 함께 본다.</summary>
     public Collider GroundCollider { get; private set; }
 
+    /// <summary>마지막으로 바닥으로 잡힌 접촉점(월드). 점프 반작용을 발판의 이 지점에 준다(PlayerJump).</summary>
+    public Vector3 GroundPoint { get; private set; }
+
     /// <summary>움직이는 발판이 탑승자를 좌표로 옮길 때(rider.position += delta) 실제로 더할 양.
     /// 접지 중이면 PlayerMover가 GroundVelocity로 수평 이동을 이미 따라가므로 수직만 옮긴다 —
     /// 수평까지 더하면 발판보다 2배로 밀려 앞쪽으로 미끄러진다(2026-11-22 맵 1 운반대 멀티 실측).
@@ -115,6 +118,7 @@ public class PlayerGroundContact : MonoBehaviour
                 lastGroundedTime = Time.time;
                 GroundNormal = hitBuffer[i].normal;
                 GroundCollider = hitBuffer[i].collider;
+                GroundPoint = hitBuffer[i].point;
                 Rigidbody groundRb = hitBuffer[i].collider.attachedRigidbody;
                 GroundVelocity = groundRb != null ? PointVel(groundRb, hitBuffer[i].point) : Vector3.zero;
                 return;
@@ -132,6 +136,8 @@ public class PlayerGroundContact : MonoBehaviour
             Vector3? v = PointVelocityOverride(rb, point);
             if (v.HasValue) return v.Value;
         }
+        // 키네마틱 발판은 MovePosition으로 움직여도 Rigidbody 속도가 0이다 — 자기 속도를 아는 발판(레일카)이 알려준다.
+        if (rb.isKinematic && rb.TryGetComponent(out IMovingGround moving)) return moving.PointVelocity(point);
         return rb.GetPointVelocity(point);
     }
 
@@ -152,6 +158,7 @@ public class PlayerGroundContact : MonoBehaviour
                 lastGroundedTime = Time.time;
                 GroundNormal = contact.normal;
                 GroundCollider = collision.collider;
+                GroundPoint = contact.point;
                 GroundVelocity = collision.rigidbody != null
                     ? PointVel(collision.rigidbody, contact.point)
                     : Vector3.zero;
@@ -159,4 +166,10 @@ public class PlayerGroundContact : MonoBehaviour
             }
         }
     }
+}
+
+/// <summary>스스로 경로를 따라 움직이는 키네마틱 발판이 위에 선 도형에게 접촉점 속도를 알려준다(예: RailCart).</summary>
+public interface IMovingGround
+{
+    Vector3 PointVelocity(Vector3 worldPoint);
 }

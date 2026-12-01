@@ -67,7 +67,7 @@ internal static partial class Map1SectorUpgrade
             new Vector3(0.26f, 0.9f, catwalkEnd - catwalkStart), lilac);
         Box(sector, "P06_Catwalk_End", new Vector3((inner + outer) * 0.5f, topY + 0.45f, catwalkEnd - 0.13f),
             new Vector3(outer - inner, 0.9f, 0.26f), lilac);
-        var movement = lift.AddComponent<Map1CoopPlatform>();
+        var movement = lift.AddComponent<CoopPlatform>();
         movement.pickup = liftCenter;
         movement.destination = liftCenter + Vector3.up * (topY - baseY);
         movement.requires = new[] { power, weight, ready };
