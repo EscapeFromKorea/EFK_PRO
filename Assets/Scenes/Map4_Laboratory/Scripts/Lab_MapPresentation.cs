@@ -88,12 +88,13 @@ public sealed class Lab_MapPresentation : MonoBehaviour
         GUI.Box(new Rect(Screen.width - width - 12f, 70f, width, 112f),
             "CH" + CurrentSectorId + "\n" + Objectives[CurrentSectorId], hintStyle);
         // 기본 옆 시점에서 천장 경고등이 화면 밖이어도 첫 등장 경고를 읽을 수 있다.
-        if (CurrentSectorId == 5 && PlayerControlSwitcher.ActiveTarget != null)
+        Transform viewer = Viewer();
+        if (CurrentSectorId == 5 && viewer != null)
             foreach (Lab_AxeReveal axe in axeReveals)
             {
                 if (axe == null || !axe.isActiveAndEnabled || axe.Phase == Lab_AxeReveal.RevealPhase.Hidden ||
                     axe.Phase == Lab_AxeReveal.RevealPhase.Running ||
-                    Vector3.Distance(PlayerControlSwitcher.ActiveTarget.position, axe.RestPosition) > 12f) continue;
+                    Vector3.Distance(viewer.position, axe.RestPosition) > 12f) continue;
                 if (warningStyle == null)
                 {
                     warningStyle = new GUIStyle(GUI.skin.box) { fontSize = 22, wordWrap = true,
@@ -107,11 +108,20 @@ public sealed class Lab_MapPresentation : MonoBehaviour
             }
     }
 
+    // 멀티에는 Tab 전환기가 없다 — 내가 조작하는 도형으로 대신한다.
+    private static Transform Viewer()
+    {
+        Transform active = PlayerControlSwitcher.ActiveTarget;
+        if (active != null) return active;
+        PlayerMover mine = InteractionController.Controlled;
+        return mine != null ? mine.transform : null;
+    }
+
     public static bool IsCurrentSector(Component source)
     {
         SectorController sector = source != null ? source.GetComponentInParent<SectorController>() : null;
         if (sector == null) return true;
-        Transform viewer = PlayerControlSwitcher.ActiveTarget;
+        Transform viewer = Viewer();
         if (viewer == null) return false;
         Vector3 local = sector.transform.InverseTransformPoint(viewer.position);
         return Mathf.Abs(local.x) <= sector.width * 0.5f + 1f &&

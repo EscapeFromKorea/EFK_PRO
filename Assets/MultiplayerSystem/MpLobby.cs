@@ -230,9 +230,17 @@ public class MpLobby : NetworkBehaviour
         ulong who = p.Receive.SenderClientId;
         if (!loaded.Add(who)) return;
         if (shapes.Count > 0) { int mine = SlotOf(who); if (mine >= 0) SpawnShape(mine); return; } // 재접속·늦은 합류: 내 슬롯 도형만
-        int expected = 0;
-        for (int i = 0; i < 3; i++) if (Connected(Owners[i])) expected++; // 끊겨 있는 예약 슬롯은 기다리지 않는다
-        if (loaded.Count < expected) return;
+        TrySpawnAll();
+    }
+
+    // 접속 중인 슬롯 주인이 모두 불러왔으면 도형을 낸다. 끊겨 있는 예약 슬롯은 기다리지 않으므로, 로딩 중 누가 나갔을 때도 다시 부른다
+    void TrySpawnAll()
+    {
+        if (shapes.Count > 0 || NetworkManager.ShutdownInProgress) return;
+        loaded.RemoveWhere(id => !Connected(id));
+        if (loaded.Count == 0) return;
+        for (int slot = 0; slot < 3; slot++)
+            if (Connected(Owners[slot]) && !loaded.Contains(Owners[slot])) return;
         for (int slot = 0; slot < 3; slot++)
             if (Connected(Owners[slot])) SpawnShape(slot);
     }
@@ -251,7 +259,7 @@ public class MpLobby : NetworkBehaviour
     /// <summary>접속이 끊긴 사람의 슬롯 비우기(R-10). 시작 전에만.</summary>
     public void ServerFree(ulong clientId)
     {
-        if (Started.Value) return; // 시작 후 이탈 처리는 M6
+        if (Started.Value) { TrySpawnAll(); return; } // 시작 후엔 슬롯을 예약으로 남긴다(재접속)
         int s = SlotOf(clientId);
         if (s < 0) return;
         Owners[s] = Empty;

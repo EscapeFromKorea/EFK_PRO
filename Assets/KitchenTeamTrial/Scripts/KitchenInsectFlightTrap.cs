@@ -140,7 +140,7 @@ public sealed class KitchenInsectFlightTrap : MonoBehaviour
         {
             Collider contact = contacts[i];
             Rigidbody body = contact.attachedRigidbody;
-            if (!body || body.gameObject.scene != gameObject.scene ||
+            if (!body || (!MpSync.Active && body.gameObject.scene != gameObject.scene) || // Multiplayer bodies live in the DontDestroyOnLoad scene.
                 !dangerBounds.Intersects(contact.bounds) || !MpSync.IsOwnBody(body)) continue;
             PlayerMover mover = body.GetComponent<PlayerMover>();
             if (!mover || (protectedUntil.TryGetValue(mover, out float until) && Time.time < until)) continue;

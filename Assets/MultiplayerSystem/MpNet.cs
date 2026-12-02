@@ -26,6 +26,7 @@ public class MpNet : MonoBehaviour
     public NetworkManager NM;
     public ISession Session;
     bool leaving;
+    public bool Leaving => leaving;
 
     public static MpNet Ensure()
     {
@@ -149,6 +150,7 @@ public class MpNet : MonoBehaviour
         foreach (var pl in FindObjectsByType<NetProtoPlayer>(FindObjectsSortMode.None)) Destroy(pl.gameObject); // DDOL로 남은 도형 정리
         if (NM != null) { Destroy(NM.gameObject); await Task.Yield(); } // 같은 NetworkManager 재사용은 불안정 → 새로 조립
         Build();
+        while (MpGame.Loading) await Task.Yield();
         leaving = false;
         if (toHome && SceneManager.GetActiveScene().name != HomeScene) SceneManager.LoadScene(HomeScene);
     }
