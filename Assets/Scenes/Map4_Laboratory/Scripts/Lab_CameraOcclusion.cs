@@ -37,7 +37,7 @@ public sealed class Lab_CameraOcclusion : MonoBehaviour
         for (int i = 0; i < count; i++)
         {
             Collider collider = hits[i].collider;
-            if (collider == null || collider.GetComponentInParent<PlayerMover>() != null) continue;
+            if (collider == null || !PlayerFollowCamera.BlocksCamera(collider)) continue;
             float distance = Mathf.Max(0.05f, hits[i].distance - surfaceClearance);
             if (distance >= allowed) continue;
             allowed = distance;

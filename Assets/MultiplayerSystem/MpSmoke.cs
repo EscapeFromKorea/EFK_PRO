@@ -682,6 +682,28 @@ public class MpSmoke : MonoBehaviour
         yield return Barrier("lr-back", slot);
     }
 
+    // 머리 위로 든 블록(키네마틱)이 카메라를 도형 쪽으로 당기지 않아야 한다
+    IEnumerator CheckHeldBlockCamera(string map)
+    {
+        var cam = FindFirstObjectByType<PlayerFollowCamera>();
+        var block = FindFirstObjectByType<SnapBlock>();
+        if (cam == null || block == null || cam.target == null) { Debug.Log($"[Smoke] SKIP {map} 블록·카메라 없음"); yield break; }
+        yield return new WaitForSecondsRealtime(1f);
+        float before = Vector3.Distance(cam.transform.position, cam.target.position);
+        var rb = block.GetComponent<Rigidbody>();
+        Vector3 home = rb.position;
+        rb.isKinematic = true;
+        block.enabled = false;
+        foreach (var c in cam.target.GetComponentsInChildren<Collider>()) Physics.IgnoreCollision(block.GetComponent<Collider>(), c, true);
+        float end = Time.realtimeSinceStartup + 1.5f;
+        while (Time.realtimeSinceStartup < end) { rb.position = block.transform.position = cam.target.position + Vector3.up * 1.1f; yield return null; }
+        float held = Vector3.Distance(cam.transform.position, cam.target.position);
+        Check(held > before * 0.8f, $"{map} 블록을 들어도 카메라 거리 유지 ({before:F1}→{held:F1})");
+        rb.position = block.transform.position = home;
+        block.enabled = true;
+        rb.isKinematic = false;
+    }
+
     // 방 생성·입장: 틀린 코드 → 로비에서 나갔다 다시 입장 → 방장 이탈 → 방 다시 만들기·시작 → 시작된 방에 모르는 사람 입장 거부
     IEnumerator CheckRooms(MpNet mp, bool host, int slot, string file)
     {
@@ -989,6 +1011,7 @@ public class MpSmoke : MonoBehaviour
             FindFirstObjectByType<MpMenu>().StartSingle(i);
             yield return WaitMap(i);
             yield return CheckPlayable(i);
+            if (i >= 2) yield return CheckHeldBlockCamera("맵" + (i + 1));
             if (i == 0)
             {
                 var rider = Movers.First(m => m.IsControlled).transform;
