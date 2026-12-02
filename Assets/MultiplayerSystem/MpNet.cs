@@ -20,12 +20,14 @@ public class MpNet : MonoBehaviour
     public const int MaxPlayers = 3;
 
     public static MpNet I;
-    static readonly string Token = Guid.NewGuid().ToString("N"); // E-07: 이 실행 동안 같은 사람임을 증명(나갔다 다시 들어와도 같다)
+    static string Token = Guid.NewGuid().ToString("N"); // E-07: 이 실행 동안 같은 사람임을 증명(나갔다 다시 들어와도 같다)
     public static string Message; // 홈으로 돌아왔을 때 보여 줄 메시지(H-04)
 
     public NetworkManager NM;
     public ISession Session;
     bool leaving;
+    bool joining;          // 입장 중의 끊김은 JoinRoom이 정리한다
+    string rejectReason;   // 방장이 보낸 거부 이유(버전 불일치·시작된 방). 세션 SDK의 예외에는 들어 있지 않다
     public bool Leaving => leaving;
 
     public static MpNet Ensure()
@@ -84,6 +86,7 @@ public class MpNet : MonoBehaviour
     void OnDisconnect(ulong id)
     {
         if (NM.IsServer) { if (MpLobby.I != null && id != NM.LocalClientId) MpLobby.I.ServerFree(id); return; }
+        if (joining) { rejectReason = NM.DisconnectReason; return; }
         if (id == NM.LocalClientId && !leaving) // 클라이언트: 방장이 나갔거나 끊김
             _ = Leave("방장이 나갔거나 연결이 끊겼습니다" + (string.IsNullOrEmpty(NM.DisconnectReason) ? "" : ": " + NM.DisconnectReason));
     }
@@ -117,6 +120,8 @@ public class MpNet : MonoBehaviour
     /// <summary>코드로 방 입장. 성공하면 null, 실패하면 사용자에게 보여 줄 메시지.</summary>
     public async Task<string> JoinRoom(string code)
     {
+        joining = true;
+        rejectReason = null;
         try
         {
             await InitAuth();
@@ -127,7 +132,14 @@ public class MpNet : MonoBehaviour
             if (!NM.IsConnectedClient) throw new Exception(string.IsNullOrEmpty(NM.DisconnectReason) ? "연결하지 못했습니다" : NM.DisconnectReason);
             return null;
         }
-        catch (Exception e) { Debug.LogWarning("[Mp] 방 입장 실패: " + e); await Leave(null, false); return Describe(e); }
+        catch (Exception e)
+        {
+            Debug.LogWarning("[Mp] 방 입장 실패: " + e);
+            string why = string.IsNullOrEmpty(rejectReason) ? NM.DisconnectReason : rejectReason;
+            await Leave(null, false);
+            return string.IsNullOrEmpty(why) ? Describe(e) : why;
+        }
+        finally { joining = false; }
     }
 
     /// <summary>R-10: 클라이언트는 슬롯이 비워지고 끊김, 호스트가 나가면 방이 해산돼 전원 홈으로. toHome=false면 씬 전환 없이 정리만.</summary>
@@ -162,7 +174,9 @@ public class MpNet : MonoBehaviour
             {
                 case SessionError.SessionNotFound:
                 case SessionError.InvalidSessionIdentifier:
-                case SessionError.InvalidParameter: return "잘못된 코드이거나 이미 닫힌 방입니다";
+                case SessionError.InvalidParameter:
+                case SessionError.Unknown when se.Message.StartsWith("session code"): // 코드에 쓸 수 없는 글자 — SDK가 Unknown으로 준다
+                    return "잘못된 코드이거나 이미 닫힌 방입니다";
                 case SessionError.Forbidden: return "참가할 수 없습니다(정원 초과 등)";
                 case SessionError.SessionConflict: return "이미 이 방에 참가 중입니다";
                 case SessionError.RateLimitExceeded: return "요청이 너무 많습니다. 잠시 후 다시 시도하세요";
