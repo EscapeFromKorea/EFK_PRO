@@ -131,6 +131,7 @@ public class QuizTerminal : MonoBehaviour, IParticipantPauseReceiver, IMpSynced,
         if (kind == 0) Select((int)data.x, actor);
         else if (kind == 1) Submit(actor);
         else if (kind == 2) RequestAction(actor);
+        else if (kind == 3 && (slot == null || slot.CurrentOwner == null || slot.HasUser(actor))) CancelPending();
     }
 
     private void MpPublish()
@@ -189,6 +190,7 @@ public class QuizTerminal : MonoBehaviour, IParticipantPauseReceiver, IMpSynced,
     {
         // Esc 사용 종료·Tab 전환·개인 복귀·거리 이탈·이탈 모두 미제출 선택만 취소한다. 맞힌 문항은 유지.
         CancelPending();
+        if (MpSync.IsClient) MpSync.SendEvent(mpId, 3, Vector3.zero, MpSync.BodyId(closedBy)); // 선택은 서버가 갖고 있다
     }
 
     /// <summary>제출 게이트를 바꾼다(전력 유지 장치가 호출). 닫혀도 이미 맞힌 문항은 취소되지 않는다.</summary>

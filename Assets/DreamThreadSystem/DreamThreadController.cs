@@ -260,7 +260,8 @@ public class DreamThreadController : MonoBehaviour, IInteractionProvider, IMpSyn
                 {
                     channel = InteractionChannel.Hand, trigger = InteractionTrigger.Tap,
                     verb = "실 연결", enabled = false,
-                    reason = "다른 플레이어가 매달려 있습니다 — Tab으로 그 플레이어를 조작해 놓으세요(매달림은 동시 1명).",
+                    reason = MpSync.Active ? "다른 플레이어가 매달려 있습니다."
+                        : "다른 플레이어가 매달려 있습니다 — Tab으로 그 플레이어를 조작해 놓으세요(매달림은 동시 1명).",
                     priority = InteractionPriority.Panel, distance = otherDist, execute = onInteract,
                 });
             }

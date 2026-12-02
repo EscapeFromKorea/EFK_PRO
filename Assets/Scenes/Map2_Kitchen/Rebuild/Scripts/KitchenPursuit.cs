@@ -216,6 +216,9 @@ namespace Map2KitchenDraft
                 Complete(false);
         }
 
+        /// <summary>[멀티] 복귀한 몸 말고 다른 사람을 쫓는 중인가 — 그 추격은 되돌리지 않는다.</summary>
+        public bool IsChasingOther(Transform respawned) => IsChasing && PickTarget() != respawned;
+
         /// <summary>Rearm and return to the authored start, including after a review reset.</summary>
         public void ResetPursuit()
         {

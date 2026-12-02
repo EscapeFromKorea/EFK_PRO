@@ -221,6 +221,10 @@ public class MpSmoke : MonoBehaviour
         // 격리 구출: 방장이 슬롯 1을 격리, 바깥 준비는 슬롯 2의 버튼
         var iso = FirstByName<IsolationRescueController>();
         var cube = MpSync.MoverById(MpSync.BodyId(FindObjectsByType<NetProtoPlayer>(FindObjectsSortMode.None).First(b => b.OwnerClientId == L.Owners[1])));
+        // 준비 중 방 밖이면 격리가 취소되므로 실제로 방 안에 둔다
+        if (slot == 1) Put(me, FindFirstObjectByType<Lab_IsolationFlow>().roleReturn.transform.parent.TransformPoint(new Vector3(-22f, 1f, 42f)));
+        yield return new WaitForSecondsRealtime(1.5f);
+        yield return Barrier("iso-in", slot);
         if (host) { iso.RequestCapture(cube.gameObject); iso.ReportDoorClosedSafe(); iso.SetReady(true); }
         yield return Until(() => iso.InsidePlayer == cube.gameObject, 12f);
         Check(iso.InsidePlayer == cube.gameObject, "맵4 격리 대상 공유");
@@ -751,6 +755,30 @@ public class MpSmoke : MonoBehaviour
         // 이미 점유된 도형은 못 고르고, 로비에서 나가면 도형이 비며 같은 코드로 다시 들어올 수 있다
         if (slot == 2) { L.ClaimSlotRpc(0); yield return new WaitForSecondsRealtime(2f); Check(L.SlotOf(mp.NM.LocalClientId) == 2 && L.Owners[0] != mp.NM.LocalClientId, "점유된 도형 선택 거부"); }
         yield return Barrier("rc-taken", slot);
+
+        // 도형 취소: 준비 중에는 거부, 준비 해제 후에는 비워지고 다시 고를 수 있다. 방장·참가자 모두
+        {
+            ulong meId = mp.NM.LocalClientId;
+            L.SetReadyRpc(true);
+            yield return Until(() => L.Ready[slot], 10f);
+            L.ReleaseSlotRpc();
+            yield return new WaitForSecondsRealtime(2f);
+            Check(L.Ready[slot] && L.SlotOf(meId) == slot, "준비 중에는 도형 취소 거부");
+            L.SetReadyRpc(false);
+            yield return Until(() => !L.Ready[slot], 10f);
+            L.ReleaseSlotRpc();
+            yield return Until(() => L.SlotOf(meId) < 0, 10f);
+            Check(L.SlotOf(meId) < 0 && L.Owners[slot] == MpLobby.Empty, "도형 취소 — 슬롯이 비워짐");
+            yield return Barrier("rc-cancel", slot);
+            yield return new WaitForSecondsRealtime(2f);
+            Check(L.Owners[0] == MpLobby.Empty && L.Owners[1] == MpLobby.Empty && L.Owners[2] == MpLobby.Empty, "전원 취소가 모두에게 공유됨");
+            yield return Barrier("rc-cancel-seen", slot);
+            L.ClaimSlotRpc(slot);
+            yield return Until(() => L.SlotOf(meId) == slot, 10f);
+            Check(L.SlotOf(meId) == slot && !L.Ready[slot], "취소 후 다시 선택");
+            yield return Barrier("rc-reclaim", slot);
+            yield return Until(() => L.Owners[0] != MpLobby.Empty && L.Owners[1] != MpLobby.Empty && L.Owners[2] != MpLobby.Empty, 10f); // 아래 이탈 확인이 취소 때의 빈 슬롯을 보지 않도록
+        }
         if (slot == 1)
         {
             L.SetReadyRpc(true);
@@ -1076,6 +1104,13 @@ public class MpSmoke : MonoBehaviour
             yield return Until(() => File.Exists(file) && new FileInfo(file).Length > 0, 60f);
             var c = mp.JoinRoom(File.ReadAllText(file)); yield return Until(() => c.IsCompleted, 40f);
             Check(c.IsCompleted && c.Result == null, "방 입장 " + (c.IsCompleted ? c.Result : "시간 초과"));
+            if (args.Contains("-crashback")) // 튕긴 뒤 게임을 다시 켠 사람
+            {
+                yield return Until(() => NetProtoRunner.LocalPlayer != null, 90f);
+                Check(NetProtoRunner.LocalPlayer != null && MpLobby.I.SlotOf(mp.NM.LocalClientId) == slot, "다시 켠 뒤 내 도형 되찾음");
+                yield return new WaitForSecondsRealtime(15f);
+                yield break;
+            }
         }
         yield return Until(() => MpLobby.I != null && MpLobby.I.IsSpawned && MpLobby.I.Owners.Count == 3, 20f);
         var L = MpLobby.I;
@@ -1117,7 +1152,19 @@ public class MpSmoke : MonoBehaviour
         yield return new WaitForSecondsRealtime(6f);
         Debug.Log($"[Smoke] 내 도형 위치 {me.position:F2}");
         Check(Mathf.Abs(me.position.y - y1) < 1f, $"멀티 맵{map + 1} 바닥 위 유지 (y {y1:F2}→{me.position.y:F2})");
-        if (map == 1) yield return CheckKitchenMp(L, slot);
+        if (map == 3)
+        {
+            Check(me.GetComponent<Lab_AntiStuck>() != null && me.GetComponent<Rigidbody>().collisionDetectionMode == CollisionDetectionMode.ContinuousDynamic, "맵4 전용 도형 설정이 내 몸에 적용됨");
+            var iso = FindFirstObjectByType<Lab_IsolationFlow>().controller;
+            if (host)
+            {
+                Check(iso.RequestCapture(me.gameObject), "맵4 격리 준비 시작"); // 나는 방 밖에 있다 = 안쪽 도형이 방을 떠난 상태
+                yield return new WaitForSecondsRealtime(0.5f);
+                Check(iso.Current == IsolationRescueController.State.Idle, $"맵4 안쪽 도형이 방을 떠나면 격리 준비 취소 ({iso.Current})");
+            }
+        }
+        if (args.Contains("-crash")) yield return CheckCrash(L, slot);
+        else if (map == 1) yield return CheckKitchenMp(L, slot);
         else if (map == 2) yield return CheckToyWorldMp(L, slot);
         else if (map == 3 && args.Contains("-rejoin")) yield return CheckLabRejoinMp(slot);
         else if (map == 3) { yield return CheckHazardsMp(slot, host); yield return CheckScaleResetMp(L, slot, host, map); yield return CheckLabPuzzlesMp(L, slot, host); }
@@ -1137,6 +1184,23 @@ public class MpSmoke : MonoBehaviour
     }
 
     // 메뉴 화면을 차례로 띄워 IMGUI 오류를 잡고 스크린샷을 남긴다(버튼 클릭 자체는 사람이 확인)
+    // 슬롯 2는 나가기 없이 프로세스가 죽고, 밖에서 -crashback으로 다시 켠다. 남은 사람은 그 자리가 되살아나는지 본다.
+    IEnumerator CheckCrash(MpLobby L, int slot)
+    {
+        ulong old = L.Owners[2];
+        yield return Barrier("crash", slot);
+        if (slot == 2)
+        {
+            yield return new WaitForSecondsRealtime(2f);
+            System.Diagnostics.Process.GetCurrentProcess().Kill();
+        }
+        yield return Until(() => L.Owners[2] != old, 150f);
+        Check(L.Owners[2] != old, "튕긴 사람이 자기 슬롯을 되찾음");
+        yield return new WaitForSecondsRealtime(8f);
+        int n = FindObjectsByType<NetProtoPlayer>(FindObjectsSortMode.None).Length;
+        Check(n == 3, $"도형이 겹치지 않고 3개 ({n})");
+    }
+
     IEnumerator MenuViews()
     {
         var menu = FindFirstObjectByType<MpMenu>();

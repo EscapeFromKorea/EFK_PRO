@@ -163,7 +163,7 @@
 - 미처리: `SectionSafePoint`(구간 복귀 안전점 예약)·`SectionHitCounter`(낙석 피격 집계)는 여러 PC가 한 안전점을 예약하는 문제라 서버 중재가 필요 — FallingRock(C군)과 함께. `RespawnCount`(팀 누적 디버그 표시)는 PC별 값. `ZoneEntryDetector`의 "복귀 중 진입 무시"는 남의 복귀 이벤트를 서버가 못 받아 오탐 경고가 날 수 있음(경고만).
 
 ### B1 물리 바디 공통 틀 (2026-11-17)
-- **자세 전파:** `MpBodySync`(`Assets/MultiplayerSystem/MpBodySync.cs`)를 기믹이 `Awake`에서 `MpBodySync.Ensure(this)`로 붙인다(멀티 판에서만). 서버는 매 물리 스텝 자세를 `MpLobby.PoseVals`(NetworkList, 0.2cm·0.2도 미만 변화는 생략)로 올리고, 참가자 PC는 그 바디를 **키네마틱으로 바꿔** `MovePosition`/`MoveRotation`으로 따라간다. 기믹 자체 로직(구동·토크·판정)은 `MpSync.IsClient`로 건너뛴다.
+- **자세 전파:** `MpBodySync`(`Assets/MultiplayerSystem/MpBodySync.cs`)를 기믹이 `Awake`에서 `MpBodySync.Ensure(this)`로 붙인다(멀티 판에서만). 서버는 매 물리 스텝 자세를 `MpLobby.PoseVals`(NetworkList, 0.2cm·0.2도 미만 변화는 생략)로 올리고, 참가자 PC는 그 바디를 **키네마틱으로 바꿔** `MovePosition`/`MoveRotation`으로 따라간다. 기믹 자체 로직(구동·토크·판정)은 `MpSync.IsClient`로 건너뛴다. **2026-12-02 변경:** 움직이는 동안은 비신뢰 RPC 묶음(`PosesRpc`)으로 보내고, `PoseVals`는 처음·멈춘 뒤 0.5초·움직이는 중 2초마다만 갱신한다(손실 때 뒤 자세가 밀리지 않게). 늦은 합류는 여전히 `PoseVals`.
 - **라이더 운반:** 서버 PC는 기믹이 하던 `r.position += delta`를 몸 주인이 호스트인 몸에만 적용(`MpSync.IsOwnBody`). 참가자 PC는 `MpBodySync`가 접촉으로 올라탄 내 몸을 같은 방식으로 운반한다. **회전하는 바디(시소·회전판·회전 다리)는 마찰에 맡긴다**(알려진 한계 — 2PC 실측 대상, B2와 같은 계열).
 - **서버는 참가자 몸 복사본과 충돌 이벤트가 안 난다**(키네마틱끼리). 이 경우 몸 주인 PC가 이벤트로 보고한다(`MpSync.SendEvent`, 레버·구름). 트리거는 키네마틱도 발생하므로 서버가 직접 판정한다(발판·리프트 패드·회전 다리 감지).
 - **남의 몸 복귀:** 서버가 낙하 등을 판정해 `RespawnController.RespawnPlayer(root)`를 부르면 주인 PC로 RPC를 보내 주인이 복귀시킨다(`MpSync.RequestRespawnAtOwner`). 구간 복귀(`SectionSafePoint` 목적지) 변형은 아직 전달하지 않는다(FallingRock·SectionSafePoint 변환 때).

@@ -53,9 +53,15 @@ public sealed class Lab_IsolationFlow : MonoBehaviour, IMpSynced
         if (state != IsolationRescueController.State.Preparing &&
             state != IsolationRescueController.State.InProgress &&
             state != IsolationRescueController.State.AwaitFinalRelease) return;
-        if (controller.InsidePlayer == null) return;
-
         Transform localFrame = roleReturn.transform.parent;
+        // 준비 중에는 제한시간이 돌지 않는다 — 안쪽 도형이 사라지거나(접속 끊김) 복귀로 방을 떠나면 여기서 취소한다.
+        // 문 쪽 경계(-12)는 포획 트리거 바깥이라 걸어 나가는 경우는 IsolationCaptureTrigger가 먼저 취소한다.
+        if (state == IsolationRescueController.State.Preparing && !MpSync.IsClient && InsideLeft(localFrame))
+        {
+            controller.CancelCapture();
+            return;
+        }
+        if (controller.InsidePlayer == null) return;
         if (movers == null || Time.unscaledTime >= nextMoverScan)
         {
             movers = FindObjectsByType<PlayerMover>(FindObjectsSortMode.None);
@@ -75,6 +81,13 @@ public sealed class Lab_IsolationFlow : MonoBehaviour, IMpSynced
                 roleReturn.Return(mover.gameObject);
             }
         }
+    }
+
+    private bool InsideLeft(Transform localFrame)
+    {
+        if (controller.InsidePlayer == null) return true;
+        Vector3 p = localFrame.InverseTransformPoint(controller.InsidePlayer.transform.position);
+        return p.x > -12f || p.x < -40f || p.z < 28f || p.z > 56f;
     }
 
     private void OnTriggerEnter(Collider other)
@@ -194,13 +207,16 @@ public sealed class Lab_IsolationFlow : MonoBehaviour, IMpSynced
         switch (controller.Current)
         {
             case IsolationRescueController.State.Idle:
-                help = "CH2: 도형 하나로 격리실에 진입하세요. Tab으로 도형을 전환합니다."; break;
+                help = MpSync.Active ? "CH2: 한 명이 격리실에 진입하세요."
+                    : "CH2: 도형 하나로 격리실에 진입하세요. Tab으로 도형을 전환합니다."; break;
             case IsolationRescueController.State.Preparing:
                 help = "문에서 물러나세요. 문이 닫히면 안팎 준비 버튼을 각각 E로 누르세요."; break;
             case IsolationRescueController.State.InProgress:
-                help = "안쪽 순서판과 바깥 대응표를 Tab으로 확인하고, 바깥 도형으로 레버를 순서대로 당기세요."; break;
+                help = MpSync.Active ? "안쪽 순서판과 바깥 대응표를 서로 알려 주고, 바깥에서 레버를 순서대로 당기세요."
+                    : "안쪽 순서판과 바깥 대응표를 Tab으로 확인하고, 바깥 도형으로 레버를 순서대로 당기세요."; break;
             case IsolationRescueController.State.AwaitFinalRelease:
-                help = "바깥 도형을 전원판 위에 두고 Tab으로 안쪽 도형을 선택해 해제 버튼을 E로 누르세요."; break;
+                help = MpSync.Active ? "바깥 사람이 전원판을 밟고 있는 동안 안쪽 사람이 해제 버튼을 E로 누르세요."
+                    : "바깥 도형을 전원판 위에 두고 Tab으로 안쪽 도형을 선택해 해제 버튼을 E로 누르세요."; break;
             case IsolationRescueController.State.Success:
                 help = "S4 출구문을 통과하면 세 도형이 함께 CH4로 이동합니다."; break;
             case IsolationRescueController.State.TimedOut:

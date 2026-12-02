@@ -33,6 +33,8 @@ public class NetProtoPlayer : NetworkBehaviour
         spawnAt = Time.realtimeSinceStartup;
         // 맵 3: 레일 전용 트랙은 Awake 때 씬에 있던 도형에만 충돌을 껐으므로, 나중에 스폰된 도형에도 다시 적용한다(모든 피어)
         foreach (var track in FindObjectsByType<ToyWorldRailCartOnlyTrack>(FindObjectsSortMode.None)) track.IgnorePlayer(mover);
+        // 맵 4: 이미 열린 포탈 패널의 충돌 무시도 설치 때 있던 몸에만 걸렸다 — 재접속자의 몸에도 다시 건다
+        foreach (var panel in FindObjectsByType<PortalSurface>(FindObjectsSortMode.None)) panel.RefreshOccupancy();
         Debug.Log($"[NetProto] 플레이어 스폰 owner={OwnerClientId} IsOwner={IsOwner} IsServer={IsServer}");
 
         if (NetProtoTransform.OwnerAuth)
@@ -40,6 +42,7 @@ public class NetProtoPlayer : NetworkBehaviour
             // 오너 권한: 소유 클라이언트(호스트 자신 포함)가 자기 몸의 물리를 로컬에서 돌린다. 나머지는 받아 그리기만.
             if (IsOwner)
             {
+                MpGame.ApplyMapProfile(gameObject, OwnerClientId); // PlayerShapeIdentity.Start가 stats를 읽기 전
                 mover.UseRemoteInput = true; // 축은 아래 FixedUpdate에서 로컬로 직접 대입(RPC 없음)
                 // 순간이동으로 보내야 한다: 위치만 바꾸면 다른 PC의 복사본이 처음 자리에서 스폰 지점까지 보간으로 미끄러지며
                 // 지나는 길의 체크포인트 구역을 서버가 밟은 것으로 판정한다(재접속자를 현재 체크포인트에 낼 때 체크포인트가 뒤로 갱신됐다)

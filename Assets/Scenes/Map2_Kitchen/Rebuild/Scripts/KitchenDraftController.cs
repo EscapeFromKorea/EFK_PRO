@@ -72,8 +72,8 @@ namespace Map2KitchenDraft
 
         private void Start()
         {
-            if (MpSync.Active || !HasFallCheckpoints) return;
-            RespawnController.SetCheckpoint(fallCheckpoints[0]);
+            if (MpSync.IsClient || !HasFallCheckpoints) return; // 추격자는 서버만 움직인다
+            if (!MpSync.Active) RespawnController.SetCheckpoint(fallCheckpoints[0]);
             fallRecovery = FindFirstObjectByType<RespawnController>();
             if (fallRecovery != null) fallRecovery.PlayerRespawned += RearmPursuersAfterRespawn;
         }
@@ -81,9 +81,9 @@ namespace Map2KitchenDraft
         private void RearmPursuersAfterRespawn(GameObject player)
         {
             Transform actor = ActivePlayer;
-            if (actor == null || actor.gameObject != player) return;
+            if (!MpSync.Active && (actor == null || actor.gameObject != player)) return;
             foreach (var pursuer in FindObjectsByType<KitchenPursuit>(FindObjectsSortMode.None))
-                pursuer.ResetPursuit();
+                if (!MpSync.Active || !pursuer.IsChasingOther(player.transform)) pursuer.ResetPursuit();
         }
 
         private bool HasFallCheckpoints => fallCheckpoints != null && fallCheckpoints.Length > 0;
@@ -375,7 +375,7 @@ namespace Map2KitchenDraft
 
                 Fill(new Rect(20, 674, 790, 29), new Color(.055f, .09f, .11f, .88f));
                 GUI.Label(new Rect(32, 678, 766, 23),
-                    MpSync.Active ? "WASD 이동   마우스 시점   Space 점프   Tab 도형   E 상호작용   F1 안내"
+                    MpSync.Active ? "WASD 이동   마우스 시점   Space 점프   E 상호작용   F1 안내"
                                   : "WASD 이동   마우스 시점   Space 점프   Tab 도형   E 상호작용   F1 도형 모으기   F2 안내", smallStyle);
 
                 if (showReviewHelp)

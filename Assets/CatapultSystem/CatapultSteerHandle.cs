@@ -265,7 +265,8 @@ public class CatapultSteerHandle : MonoBehaviour, IInteractionProvider, IMpSynce
                 {
                     channel = InteractionChannel.Hand, trigger = InteractionTrigger.Tap,
                     verb = "조향석 도킹", enabled = false,
-                    reason = "다른 플레이어가 조향석에 도킹되어 있습니다 — Tab으로 그 플레이어를 조작해 해제하세요.",
+                    reason = MpSync.Active ? "다른 플레이어가 조향석에 도킹되어 있습니다."
+                        : "다른 플레이어가 조향석에 도킹되어 있습니다 — Tab으로 그 플레이어를 조작해 해제하세요.",
                     priority = InteractionPriority.Panel, distance = 0f, execute = onInteract,
                 });
             }

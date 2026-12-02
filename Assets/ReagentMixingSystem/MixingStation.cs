@@ -138,6 +138,7 @@ public class MixingStation : MonoBehaviour, IParticipantPauseReceiver, IMpSynced
         if (kind == 0) Select((int)data.x, actor);
         else if (kind == 1) Submit(actor);
         else if (kind == 2) Clear(actor);
+        else if (kind == 3 && (slot == null || slot.CurrentOwner == null || slot.HasUser(actor))) CancelPending();
     }
 
     public void OnMpValue(int channel, float value)
@@ -296,7 +297,11 @@ public class MixingStation : MonoBehaviour, IParticipantPauseReceiver, IMpSynced
     }
 
     // 닫기(Esc·Tab·개인 복귀·거리 이탈)는 미제출 선택만 지운다. 버퍼·완성물은 유지(M-03, M-04).
-    private void OnPanelClosed(PlayerMover closedBy) => CancelPending();
+    private void OnPanelClosed(PlayerMover closedBy)
+    {
+        CancelPending();
+        if (MpSync.IsClient) MpSync.SendEvent(mpId, 3, Vector3.zero, MpSync.BodyId(closedBy)); // 선택은 서버가 갖고 있다
+    }
 
     void IParticipantPauseReceiver.SetParticipantPaused(bool paused)
     {

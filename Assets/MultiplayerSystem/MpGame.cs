@@ -12,6 +12,18 @@ public static class MpGame
     // 도형 슬롯별 스폰 위치 = 그 맵 씬에 원래 있던 같은 종류 도형의 위치(P-01: 씬 배치를 존중). 슬롯 순서는 MpLobby.ShapePrefabs(구·정육면체·정사면체)
     static readonly Vector3?[] spawnBySlot = new Vector3?[3];
 
+    // 맵 4 전용 도형 설정(이동·점프·충돌 감지). 맵에 원래 있던 도형이 갖고 있던 것을 지우기 전에 기억한다. 다른 맵은 전부 null
+    static readonly Lab_ShapeProfile[] profileBySlot = new Lab_ShapeProfile[3];
+
+    /// <summary>내 몸에 이 맵의 도형 설정을 입힌다 — 혼자 플레이와 같은 몸으로.</summary>
+    public static void ApplyMapProfile(GameObject body, ulong clientId)
+    {
+        int slot = MpLobby.I != null ? MpLobby.I.SlotOf(clientId) : -1;
+        if (slot < 0 || profileBySlot[slot] == null) return;
+        Lab_ShapeProfileApplier.Apply(body, profileBySlot[slot]);
+        body.AddComponent<Lab_AntiStuck>().profile = profileBySlot[slot];
+    }
+
     // 이미 진행 중인 판에 들어왔는가(재접속). 맵 시작 위치가 아니라 팀의 현재 체크포인트에서 태어난다
     static bool lateJoin;
 
@@ -57,9 +69,13 @@ public static class MpGame
         if (director != null)
             while (movers.Any(m => m != null && m.TryGetComponent(out Rigidbody rb) && !rb.useGravity)) yield return null;
         if (lobby == null || !lobby.IsSpawned || lobby.Round.Value != round) yield break; // 기다리는 사이 방을 나갔거나 다음 맵으로 넘어갔다
-        for (int i = 0; i < 3; i++) spawnBySlot[i] = null;
+        for (int i = 0; i < 3; i++) { spawnBySlot[i] = null; profileBySlot[i] = null; }
         foreach (var m in movers)
-            if (m.TryGetComponent(out PlayerShapeIdentity id)) spawnBySlot[SlotOfKind(id.Kind)] = m.transform.position + Vector3.up * 0.3f;
+            if (m.TryGetComponent(out PlayerShapeIdentity id))
+            {
+                spawnBySlot[SlotOfKind(id.Kind)] = m.transform.position + Vector3.up * 0.3f;
+                if (m.TryGetComponent(out Lab_ShapeProfileApplier a)) profileBySlot[SlotOfKind(id.Kind)] = a.profile;
+            }
         // Director의 도형 배치 순서는 PC마다 다르다 — 각자 판단하면 두 도형이 한 자리에 나므로 슬롯 번호로 고정한다
         if (director != null && director.TryGetSector(director.spawnSectorId, out var sector))
             for (int i = 0; i < 3 && i < sector.spawnSlots.Length; i++)

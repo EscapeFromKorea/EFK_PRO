@@ -53,6 +53,14 @@ public sealed class PuzzleResetManager : MonoBehaviour, IMpEventSink
         RequestReset();
     }
 
+    private void OnGUI()
+    {
+        if (heldFor <= 0f) return;
+        string text = MpSync.Active ? "팀 전체 퍼즐 초기화" : "퍼즐 초기화";
+        GUI.Box(new Rect(Screen.width * 0.5f - 160f, Screen.height - 96f, 320f, 28f),
+            $"{text} {HeldFraction * 100f:0}% — 떼면 취소");
+    }
+
     public void RebuildCache()
     {
         resettables.Clear();

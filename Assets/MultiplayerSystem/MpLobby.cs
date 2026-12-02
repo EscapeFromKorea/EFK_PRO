@@ -43,23 +43,66 @@ public class MpLobby : NetworkBehaviour
         else { syncIdx[key] = SyncVals.Count; SyncVals.Add(new MpVal { Key = key, V = v }); }
     }
 
-    // 움직이는 바디의 자세(MpBodySync). 0.2cm·0.2도 미만의 변화는 보내지 않는다
+    // 움직이는 바디의 자세(MpBodySync). 0.2cm·0.2도 미만의 변화는 보내지 않는다.
+    // 매 스텝 바뀌는 값을 신뢰·순서 보장으로 보내면 패킷 하나만 잃어도 뒤의 자세가 전부 밀린다 → 움직이는 동안은 비신뢰 묶음으로 보내고,
+    // 목록(PoseVals)은 처음·멈춘 뒤·움직이는 중 가끔만 고쳐 마지막 자세와 늦은 합류를 보장한다.
+    public const float PoseSettleSeconds = 0.5f;
+    const float PoseRefreshSeconds = 2f;
+    const int PoseBatch = 30; // 32바이트 × 30 = 조각나지 않는 크기
+    class LivePose { public MpPose Value; public float ChangedAt, ListedAt; public bool Send, Unlisted; }
+    readonly System.Collections.Generic.Dictionary<uint, LivePose> live = new System.Collections.Generic.Dictionary<uint, LivePose>();
+    readonly System.Collections.Generic.List<MpPose> outgoing = new System.Collections.Generic.List<MpPose>();
+    uint poseSeq, lastPoseSeq;
     public NetworkList<MpPose> PoseVals = new NetworkList<MpPose>();
     readonly System.Collections.Generic.Dictionary<uint, int> poseIdx = new System.Collections.Generic.Dictionary<uint, int>();
 
     public void ServerSetPose(uint id, Vector3 p, Quaternion r)
     {
         if (!IsServer) return;
-        if (poseIdx.TryGetValue(id, out int i))
+        var v = new MpPose { Key = id, P = p, R = r };
+        if (!live.TryGetValue(id, out var l))
         {
-            var cur = PoseVals[i];
-            if ((cur.P - p).sqrMagnitude < 4e-6f && Quaternion.Angle(cur.R, r) < 0.2f) return;
-            PoseVals[i] = new MpPose { Key = id, P = p, R = r };
+            poseIdx[id] = PoseVals.Count;
+            PoseVals.Add(v);
+            live[id] = new LivePose { Value = v, ListedAt = Time.unscaledTime };
+            return;
         }
-        else { poseIdx[id] = PoseVals.Count; PoseVals.Add(new MpPose { Key = id, P = p, R = r }); }
+        if ((l.Value.P - p).sqrMagnitude < 4e-6f && Quaternion.Angle(l.Value.R, r) < 0.2f) return;
+        l.Value = v;
+        l.ChangedAt = Time.unscaledTime;
+        l.Send = l.Unlisted = true;
     }
 
-    public void ServerSyncClear() { if (!IsServer) return; SyncVals.Clear(); syncIdx.Clear(); PoseVals.Clear(); poseIdx.Clear(); }
+    void Update()
+    {
+        if (!IsSpawned || !IsServer) return;
+        float now = Time.unscaledTime;
+        outgoing.Clear();
+        foreach (var l in live.Values)
+        {
+            if (l.Send) { l.Send = false; outgoing.Add(l.Value); }
+            if (l.Unlisted && (now - l.ChangedAt >= PoseSettleSeconds || now - l.ListedAt >= PoseRefreshSeconds))
+            {
+                l.Unlisted = false;
+                l.ListedAt = now;
+                PoseVals[poseIdx[l.Value.Key]] = l.Value;
+            }
+        }
+        if (outgoing.Count == 0) return;
+        poseSeq++;
+        for (int i = 0; i < outgoing.Count; i += PoseBatch)
+            PosesRpc(poseSeq, outgoing.GetRange(i, Mathf.Min(PoseBatch, outgoing.Count - i)).ToArray());
+    }
+
+    [Rpc(SendTo.NotServer, InvokePermission = RpcInvokePermission.Server, Delivery = RpcDelivery.Unreliable)]
+    void PosesRpc(uint seq, MpPose[] poses)
+    {
+        if (seq < lastPoseSeq) return; // 늦게 도착한 옛 묶음
+        lastPoseSeq = seq;
+        foreach (var v in poses) MpSync.ApplyLivePose(v);
+    }
+
+    public void ServerSyncClear() { if (!IsServer) return; SyncVals.Clear(); syncIdx.Clear(); PoseVals.Clear(); poseIdx.Clear(); live.Clear(); }
 
     // 서버 → 몸 주인 PC: 이 몸을 체크포인트로 복귀시켜라(낙하 판정 등을 서버가 했을 때)
     [Rpc(SendTo.SpecifiedInParams, InvokePermission = RpcInvokePermission.Server)]
@@ -77,7 +120,7 @@ public class MpLobby : NetworkBehaviour
     public void MoveBodyRpc(ulong networkObjectId, Vector3 position, RpcParams rpcParams = default)
     {
         if (NetworkManager.SpawnManager.SpawnedObjects.TryGetValue(networkObjectId, out var no) && no.IsOwner)
-            MpSync.TeleportOwnBody(no.transform, position);
+            MpSync.MoveBody(no.GetComponent<PlayerMover>(), position); // 주인 PC — 붙잡은 기믹부터 놓게 한다
     }
 
     [Rpc(SendTo.SpecifiedInParams, InvokePermission = RpcInvokePermission.Server)]
@@ -124,7 +167,7 @@ public class MpLobby : NetworkBehaviour
         DontDestroyOnLoad(gameObject); // 맵 씬을 로드하면 홈 씬이 언로드되는데, 로비가 같이 파괴되면 시작 알림(LoadedRpc)이 호스트에 못 간다
         if (IsServer) for (int i = 0; i < 3; i++) { Owners.Add(Empty); Ready.Add(false); }
         Round.OnValueChanged += (_, now) => { if (now > 0) MpGame.Begin(this); };
-        PoseVals.OnListChanged += e => { if (!IsServer && (e.Type == NetworkListEvent<MpPose>.EventType.Add || e.Type == NetworkListEvent<MpPose>.EventType.Value || e.Type == NetworkListEvent<MpPose>.EventType.Insert)) { MpSync.ApplyPose(e.Value); } };
+        PoseVals.OnListChanged += e => { if (!IsServer && (e.Type == NetworkListEvent<MpPose>.EventType.Add || e.Type == NetworkListEvent<MpPose>.EventType.Value || e.Type == NetworkListEvent<MpPose>.EventType.Insert)) { MpSync.ApplyListPose(e.Value); } };
         SyncVals.OnListChanged += e => { if (!IsServer && (e.Type == NetworkListEvent<MpVal>.EventType.Add || e.Type == NetworkListEvent<MpVal>.EventType.Value || e.Type == NetworkListEvent<MpVal>.EventType.Insert)) { MpSync.Apply(e.Value); } };
         if (!IsServer && Round.Value > 0) MpGame.Begin(this, lateJoin: true); // 이미 시작된 판에 들어옴(재접속)
     }
@@ -160,6 +203,15 @@ public class MpLobby : NetworkBehaviour
         Ready[slot] = false;
     }
 
+    // R-06: 고른 도형 취소. 슬롯 변경과 같이 먼저 준비를 해제해야 한다
+    [Rpc(SendTo.Server)]
+    public void ReleaseSlotRpc(RpcParams p = default)
+    {
+        int mine = SlotOf(p.Receive.SenderClientId);
+        if (Started.Value || mine < 0 || Ready[mine]) return;
+        Owners[mine] = Empty;
+    }
+
     // R-07: 슬롯을 점유한 사람만 준비 토글
     [Rpc(SendTo.Server)]
     public void SetReadyRpc(bool ready, RpcParams p = default)
@@ -190,21 +242,34 @@ public class MpLobby : NetworkBehaviour
     /// <summary>S-01: 호스트만 클리어를 확정한다(LevelManager 훅). 클라이언트의 호출은 무시.</summary>
     public void ServerNoteToken(ulong id, string token) => tokenOf[id] = token;
 
-    /// <summary>시작 후 입장 요청이 예약 슬롯의 주인인지(그 슬롯의 사람이 지금 접속 중이 아니어야 한다).</summary>
+    /// <summary>같은 토큰으로 이미 붙어 있는 옛 연결 수(끊긴 것을 서버가 아직 모르는 경우).</summary>
+    public int ServerStaleCount(string token, ulong exceptId) => StaleIds(token, exceptId).Count;
+
+    System.Collections.Generic.List<ulong> StaleIds(string token, ulong exceptId)
+    {
+        var ids = new System.Collections.Generic.List<ulong>();
+        if (!string.IsNullOrEmpty(token))
+            foreach (var kv in tokenOf)
+                if (kv.Value == token && kv.Key != exceptId && Connected(kv.Key)) ids.Add(kv.Key);
+        return ids;
+    }
+
+    /// <summary>시작 후 입장 요청이 예약 슬롯의 주인인지. 옛 연결이 아직 남아 있어도 된다 — 연결되면 그쪽을 끊는다.</summary>
     public bool ServerCanRejoin(string token)
     {
         if (string.IsNullOrEmpty(token)) return false;
         for (int i = 0; i < 3; i++)
-            if (tokenBySlot[i] == token && !Connected(Owners[i])) return true;
+            if (tokenBySlot[i] == token) return true;
         return false;
     }
 
-    /// <summary>재접속이 승인된 클라이언트가 실제로 연결되면 슬롯 주인을 새 id로 바꾼다.</summary>
+    /// <summary>재접속이 승인된 클라이언트가 실제로 연결되면 슬롯 주인을 새 id로 바꾸고, 남아 있던 옛 연결을 끊는다.</summary>
     public void ServerRejoined(ulong id)
     {
         if (!tokenOf.TryGetValue(id, out var token)) return;
         for (int i = 0; i < 3; i++)
-            if (tokenBySlot[i] == token && Owners[i] != id) { Owners[i] = id; return; }
+            if (tokenBySlot[i] == token && Owners[i] != id) { Owners[i] = id; break; }
+        foreach (ulong old in StaleIds(token, id)) NetworkManager.DisconnectClient(old, "같은 사람이 다시 들어왔습니다");
     }
 
     public void ServerClear() { if (IsServer && Started.Value) Cleared.Value = true; }

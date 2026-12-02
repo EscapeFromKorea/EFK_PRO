@@ -5,6 +5,7 @@ using Unity.Netcode;
 using Unity.Netcode.Transports.UTP;
 using Unity.Services.Authentication;
 using Unity.Services.Core;
+using Unity.Services.Lobbies;
 using Unity.Services.Multiplayer;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -20,7 +21,7 @@ public class MpNet : MonoBehaviour
     public const int MaxPlayers = 3;
 
     public static MpNet I;
-    static string Token = Guid.NewGuid().ToString("N"); // E-07: 이 실행 동안 같은 사람임을 증명(나갔다 다시 들어와도 같다)
+    static string Token; // E-07: 같은 PC의 같은 사람임을 증명. 저장해 두어 게임이 꺼졌다 켜져도 같다
     public static string Message; // 홈으로 돌아왔을 때 보여 줄 메시지(H-04)
 
     public NetworkManager NM;
@@ -43,6 +44,7 @@ public class MpNet : MonoBehaviour
 
     void Build()
     {
+        Token ??= LoadToken();
         // NetworkManager는 설정을 먼저 넣고 켜야 하므로 비활성 상태로 조립한다
         var go = new GameObject("MpNM");
         go.SetActive(false);
@@ -77,7 +79,8 @@ public class MpNet : MonoBehaviour
         bool rejoin = MpLobby.I != null && MpLobby.I.Started.Value && MpLobby.I.ServerCanRejoin(token);
         string why = null;
         if (theirs != Application.version) why = $"버전이 다릅니다(방장 {Application.version} / 내 {theirs})";
-        else if (NM.ConnectedClientsIds.Count >= MaxPlayers) why = "정원(3명)이 가득 찼습니다";
+        // 끊긴 것을 아직 모르는 옛 연결이 자리를 차지하고 있을 수 있다 — 같은 사람이면 세지 않는다(연결되면 옛 연결을 끊는다)
+        else if (NM.ConnectedClientsIds.Count - (MpLobby.I != null ? MpLobby.I.ServerStaleCount(token, req.ClientNetworkId) : 0) >= MaxPlayers) why = "정원(3명)이 가득 찼습니다";
         else if (MpLobby.I != null && MpLobby.I.Started.Value && !rejoin) why = "이미 시작된 방입니다";
         res.Approved = why == null;
         res.Reason = why ?? "";
@@ -91,14 +94,34 @@ public class MpNet : MonoBehaviour
             _ = Leave("방장이 나갔거나 연결이 끊겼습니다" + (string.IsNullOrEmpty(NM.DisconnectReason) ? "" : ": " + NM.DisconnectReason));
     }
 
+    // 같은 PC에서 여러 창을 띄울 때 창을 구분하는 이름(-mpprofile). 없으면 null
+    static string Profile()
+    {
+        var args = Environment.GetCommandLineArgs();
+        int i = Array.IndexOf(args, "-mpprofile");
+        return i >= 0 && i + 1 < args.Length ? args[i + 1] : null;
+    }
+
+    static string LoadToken()
+    {
+        string key = "MpToken." + Profile();
+        string token = PlayerPrefs.GetString(key, "");
+        if (token == "")
+        {
+            token = Guid.NewGuid().ToString("N");
+            PlayerPrefs.SetString(key, token);
+            PlayerPrefs.Save();
+        }
+        return token;
+    }
+
     static async Task InitAuth()
     {
         if (UnityServices.State != ServicesInitializationState.Initialized)
         {
             var opt = new InitializationOptions();
-            var args = Environment.GetCommandLineArgs();
-            int i = Array.IndexOf(args, "-mpprofile");
-            if (i >= 0 && i + 1 < args.Length) opt.SetProfile(args[i + 1]);
+            string profile = Profile();
+            if (profile != null) opt.SetProfile(profile);
             await UnityServices.InitializeAsync(opt);
         }
         if (!AuthenticationService.Instance.IsSignedIn) await AuthenticationService.Instance.SignInAnonymouslyAsync();
@@ -126,7 +149,14 @@ public class MpNet : MonoBehaviour
         {
             await InitAuth();
             NM.NetworkConfig.ConnectionData = Encoding.UTF8.GetBytes(Application.version + "|" + Token);
-            Session = await MultiplayerService.Instance.JoinSessionByCodeAsync(code.Trim().ToUpperInvariant());
+            code = code.Trim().ToUpperInvariant();
+            try { Session = await MultiplayerService.Instance.JoinSessionByCodeAsync(code); }
+            catch (SessionException e) when (e.Error == SessionError.SessionConflict)
+            {
+                // 튕긴 뒤 다시 켜면 방 명단에 옛 내가 남아 있다 — 그 자리를 지우고 한 번만 다시 들어간다
+                if (!await DropStaleMembership()) throw;
+                Session = await MultiplayerService.Instance.JoinSessionByCodeAsync(code);
+            }
             // 연결 승인(버전·정원)은 세션 참가 뒤 NGO 단계에서 거부될 수 있다
             for (int i = 0; i < 100 && !NM.IsConnectedClient && NM.IsListening; i++) await Task.Delay(100);
             if (!NM.IsConnectedClient) throw new Exception(string.IsNullOrEmpty(NM.DisconnectReason) ? "연결하지 못했습니다" : NM.DisconnectReason);
@@ -140,6 +170,20 @@ public class MpNet : MonoBehaviour
             return string.IsNullOrEmpty(why) ? Describe(e) : why;
         }
         finally { joining = false; }
+    }
+
+    // 내가 방장인 방(같은 PC의 다른 창)은 건드리지 않는다 — 명단에서 빼면 그 방이 망가진다
+    static async Task<bool> DropStaleMembership()
+    {
+        bool dropped = false;
+        string me = AuthenticationService.Instance.PlayerId;
+        foreach (string id in await LobbyService.Instance.GetJoinedLobbiesAsync())
+        {
+            if ((await LobbyService.Instance.GetLobbyAsync(id)).HostId == me) continue;
+            await LobbyService.Instance.RemovePlayerAsync(id, me);
+            dropped = true;
+        }
+        return dropped;
     }
 
     /// <summary>R-10: 클라이언트는 슬롯이 비워지고 끊김, 호스트가 나가면 방이 해산돼 전원 홈으로. toHome=false면 씬 전환 없이 정리만.</summary>

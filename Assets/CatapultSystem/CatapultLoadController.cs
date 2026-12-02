@@ -305,7 +305,8 @@ public class CatapultLoadController : MonoBehaviour, IInteractionProvider, IMpEv
                 {
                     channel = InteractionChannel.Hand, trigger = InteractionTrigger.Tap,
                     verb = "당김 줄 연결", enabled = false,
-                    reason = "다른 플레이어가 당김 줄에 연결되어 있습니다 — Tab으로 그 플레이어를 조작해 해제하세요.",
+                    reason = MpSync.Active ? "다른 플레이어가 당김 줄에 연결되어 있습니다."
+                        : "다른 플레이어가 당김 줄에 연결되어 있습니다 — Tab으로 그 플레이어를 조작해 해제하세요.",
                     priority = InteractionPriority.Panel, distance = 0f, execute = onInteract,
                 });
             }

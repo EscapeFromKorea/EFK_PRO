@@ -86,7 +86,8 @@ public sealed class Lab_MapPresentation : MonoBehaviour
         }
         float width = Mathf.Min(420f, Screen.width * 0.42f);
         GUI.Box(new Rect(Screen.width - width - 12f, 70f, width, 112f),
-            "CH" + CurrentSectorId + "\n" + Objectives[CurrentSectorId], hintStyle);
+            "CH" + CurrentSectorId + "\n" + (MpSync.Active && CurrentSectorId == 1
+                ? "함께 전진하세요. 카트 두 대와 세 도형을 출구로 모으세요." : Objectives[CurrentSectorId]), hintStyle);
         // 기본 옆 시점에서 천장 경고등이 화면 밖이어도 첫 등장 경고를 읽을 수 있다.
         Transform viewer = Viewer();
         if (CurrentSectorId == 5 && viewer != null)
