@@ -106,8 +106,6 @@ public class PlayerCubeDock : MonoBehaviour, IInteractionProvider
         Vector3.right, Vector3.left, Vector3.up, Vector3.down, Vector3.forward, Vector3.back
     };
 
-    private static readonly System.Collections.Generic.List<SnapBlock> blockBuf =
-        new System.Collections.Generic.List<SnapBlock>();
     private static readonly System.Collections.Generic.List<SnapBlock.Face> blockFaces =
         new System.Collections.Generic.List<SnapBlock.Face>();
 
@@ -286,9 +284,7 @@ public class PlayerCubeDock : MonoBehaviour, IInteractionProvider
         Vector3 me = transform.position;
         SnapBlock best = null;
 
-        blockBuf.Clear();
-        blockBuf.AddRange(Object.FindObjectsByType<SnapBlock>(FindObjectsSortMode.None));
-        foreach (SnapBlock b in blockBuf)
+        foreach (SnapBlock b in SnapBlock.AllBlocks) // 들리거나 도킹된(꺼진) 블록은 들어 있지 않다
         {
             if (b == null) continue;
             Collider col = b.GetComponent<Collider>();
@@ -511,7 +507,7 @@ public class PlayerCubeDock : MonoBehaviour, IInteractionProvider
 
         dockedBlock = aimed;
         // SnapBlock 컴포넌트 비활성화 — PlayerBlockCarrier·SnapBlockController·다른 PlayerCubeDock이
-        // 전부 FindObjectsByType<SnapBlock>(FindObjectsSortMode.None)로 후보를 찾는데, 비활성 컴포넌트는 기본 오버로드에서
+        // 전부 SnapBlock.AllBlocks에서 후보를 찾는데, 꺼진 컴포넌트는 그 목록에서
         // 제외된다. 안 숨기면 도킹 중인 블록을 다른 플레이어가 그대로 들어올릴 수 있어, 든 순간
         // kinematic+강제 위치추종이 걸려 이 도킹 조인트가 블록을 지형 관통까지 끌고 다닌다
         // (PR #92 리뷰에서 지적).

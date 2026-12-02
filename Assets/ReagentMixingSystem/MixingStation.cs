@@ -182,9 +182,16 @@ public class MixingStation : MonoBehaviour, IParticipantPauseReceiver, IMpSynced
         MpSync.Publish(mpId, 2, buffer.Count);
         MpSync.Publish(mpId, 3, (IsComplete ? 1 : 0) | (HasToken ? 2 : 0) | (TokenUsed ? 4 : 0));
         for (int i = 0; i < mpRecipe.Length; i++)
-            MpSync.Publish(mpId, 4 + i, i < recipe.Length ? System.Array.FindIndex(reagents, r => r.id == recipe[i]) + 1 : 0);
+            MpSync.Publish(mpId, 4 + i, i < recipe.Length ? ReagentNumber(recipe[i]) : 0);
         for (int i = 0; i < mpBuffer.Length; i++)
             MpSync.Publish(mpId, 8 + i, i < buffer.Count ? buffer[i] + 1 : 0);
+    }
+
+    // 매 프레임 불리므로 FindIndex 람다(캡처 할당) 대신 직접 찾는다. 없으면 0.
+    private int ReagentNumber(string id)
+    {
+        for (int i = 0; i < reagents.Length; i++) if (reagents[i].id == id) return i + 1;
+        return 0;
     }
 
     private readonly List<int> buffer = new List<int>();

@@ -368,7 +368,7 @@ public class CatapultLoadController : MonoBehaviour, IInteractionProvider, IMpEv
         // "9차 개편" 주석 참고). 휠 스크롤 누적값만이 유일한 입력이다.
         // 휠은 전역 입력이라, 연결자가 Tab으로 파킹된 동안 다른 플레이어의 스티커·실타래 휠이 이 팔을 같이
         // 당기던 문제를 막는다(키맵 통합안 §3 휠 소비 규칙) — 지금 연결자를 조작 중일 때만 받는다.
-        float scroll = connectedMover != null && connectedMover.IsControlled ? Input.GetAxis("Mouse ScrollWheel") : 0f;
+        float scroll = connectedMover != null && connectedMover.IsControlled && !connectedMover.InputLocked ? Input.GetAxis("Mouse ScrollWheel") : 0f;
         wheelRatio = Mathf.Clamp01(wheelRatio + scroll * wheelSensitivity);
 
         ArmPull(wheelRatio);

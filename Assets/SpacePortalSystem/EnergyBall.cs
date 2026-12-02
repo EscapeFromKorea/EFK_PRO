@@ -106,11 +106,11 @@ public class EnergyBall : MonoBehaviour, IInteractionProvider, IMpSynced, IMpEve
 
     private void Awake()
     {
-        mpId = MpSync.Register(this);
         groundPosition = transform.position;
         originPosition = transform.position;
         renderers = GetComponentsInChildren<Renderer>();
         colliders = GetComponentsInChildren<Collider>();
+        mpId = MpSync.Register(this); // 재접속이면 여기서 곧바로 서버 상태가 적용된다 — 위 초기화가 먼저여야 한다
     }
 
     private System.Action onInteract;
@@ -142,6 +142,9 @@ public class EnergyBall : MonoBehaviour, IInteractionProvider, IMpSynced, IMpEve
 
     private void Update()
     {
+        // [멀티] 든 채 접속이 끊기면 내려놓기가 오지 않는다 — 서버가 원래 자리로 돌린다
+        if (State == BallState.Carried && MpSync.IsServer && MpSync.MoverById((uint)(mpOwner - 1f)) == null)
+            MpSetState(BallState.Ground, 0f);
         if (State != BallState.Ground) return;
 
         float y = groundPosition.y + Mathf.Sin(Time.time * bobSpeed) * bobHeight;

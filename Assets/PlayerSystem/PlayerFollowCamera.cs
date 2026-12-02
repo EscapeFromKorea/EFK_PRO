@@ -256,12 +256,13 @@ public class PlayerFollowCamera : MonoBehaviour
         instance = this;
     }
 
-    /// <summary>카메라를 막는 콜라이더인가 — 플레이어 도형과 움직이는 물리 물체는 빼고 나머지 전부.</summary>
-    private static bool BlocksCamera(Collider c)
+    /// <summary>카메라를 막는 콜라이더인가 — 플레이어 도형과 움직이는 물리 물체는 빼고 나머지 전부.
+    /// 딱딱 블록은 들리거나(머리 위) 멀티 참가자 PC에 있으면 키네마틱이라 따로 뺀다. 맵4 Lab_CameraOcclusion도 이 기준을 쓴다.</summary>
+    public static bool BlocksCamera(Collider c)
     {
         Rigidbody rb = c.attachedRigidbody;
         if (rb != null && !rb.isKinematic) return false;
-        return c.GetComponentInParent<PlayerMover>() == null;
+        return c.GetComponentInParent<PlayerMover>() == null && c.GetComponentInParent<SnapBlock>() == null;
     }
 
     /// <summary>시선점→원하는 카메라 위치 사이에 고정 지형이 있으면 그 앞으로 당긴 카메라 위치를 돌려준다.

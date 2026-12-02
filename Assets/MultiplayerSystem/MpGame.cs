@@ -15,6 +15,10 @@ public static class MpGame
     // 이미 진행 중인 판에 들어왔는가(재접속). 맵 시작 위치가 아니라 팀의 현재 체크포인트에서 태어난다
     static bool lateJoin;
 
+    static AsyncOperation loadOp;
+    /// <summary>맵을 불러오는 중인가. 도중에 나가면 MpNet.Leave가 다 불러올 때까지 기다렸다가 홈으로 간다(안 그러면 나중에 도착한 맵에 갇힌다).</summary>
+    public static bool Loading => loadOp != null && !loadOp.isDone;
+
     public static void Begin(MpLobby lobby, bool lateJoin = false)
     {
         MpGame.lateJoin = lateJoin;
@@ -43,7 +47,8 @@ public static class MpGame
     static IEnumerator Run(MpLobby lobby)
     {
         string scene = MpLobby.MapScenes[lobby.Map.Value];
-        var op = SceneManager.LoadSceneAsync(scene);
+        int round = lobby.Round.Value;
+        var op = loadOp = SceneManager.LoadSceneAsync(scene);
         while (!op.isDone) yield return null;
         yield return null;
         var movers = Object.FindObjectsByType<PlayerMover>(FindObjectsSortMode.None).Where(m => !m.TryGetComponent<Unity.Netcode.NetworkObject>(out _)).ToArray(); // 맵에 원래 있던 도형만(재접속자의 DDOL 네트워크 도형은 제외)
@@ -51,7 +56,7 @@ public static class MpGame
         var director = Object.FindFirstObjectByType<Map4Director>();
         if (director != null)
             while (movers.Any(m => m != null && m.TryGetComponent(out Rigidbody rb) && !rb.useGravity)) yield return null;
-        if (lobby == null || !lobby.IsSpawned) yield break; // 기다리는 사이 방을 나갔다
+        if (lobby == null || !lobby.IsSpawned || lobby.Round.Value != round) yield break; // 기다리는 사이 방을 나갔거나 다음 맵으로 넘어갔다
         for (int i = 0; i < 3; i++) spawnBySlot[i] = null;
         foreach (var m in movers)
             if (m.TryGetComponent(out PlayerShapeIdentity id)) spawnBySlot[SlotOfKind(id.Kind)] = m.transform.position + Vector3.up * 0.3f;

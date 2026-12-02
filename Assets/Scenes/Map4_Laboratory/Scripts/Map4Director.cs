@@ -77,6 +77,7 @@ public class Map4Director : MonoBehaviour
     {
         foreach (PlayerMover mover in Object.FindObjectsByType<PlayerMover>(FindObjectsSortMode.None))
         {
+            if (mover.TryGetComponent<Unity.Netcode.NetworkObject>(out _)) continue; // [멀티] 재접속 때 먼저 와 있는 네트워크 도형은 씬 도형이 아니다
             Rigidbody rb = mover.GetComponent<Rigidbody>();
             if (rb == null) continue;
             rb.useGravity = false;

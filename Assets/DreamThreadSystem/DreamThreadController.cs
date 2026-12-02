@@ -329,7 +329,7 @@ public class DreamThreadController : MonoBehaviour, IInteractionProvider, IMpSyn
                 Release(intoLaunch: true);
                 return;
             }
-            if (activeMover.IsControlled) HandleWheel(); // 조작 대상일 때만 휠로 길이 조절
+            if (activeMover.IsControlled && !activeMover.InputLocked) HandleWheel(); // 조작 대상일 때만 휠로 길이 조절
         }
         else if (state == ThreadState.Launching)
         {
@@ -366,7 +366,8 @@ public class DreamThreadController : MonoBehaviour, IInteractionProvider, IMpSyn
 
         // 조작 대상이 아니면(Tab으로 다른 플레이어를 조작 중) 여기서 멈춘다 — 실은 그대로 붙어 있고
         // 중력으로 흔들리지만, 입력은 읽지 않는다. 안 그러면 조작 중인 플레이어와 같은 키에 동시 반응한다.
-        if (activeMover == null || !activeMover.IsControlled) return;
+        // 일시정지 메뉴·콘솔로 입력이 잠긴 동안도 같다.
+        if (activeMover == null || !activeMover.IsControlled || activeMover.InputLocked) return;
 
         // 접지 중: 로프에 매달린 채라도 바닥에선 평소처럼 걸어 이동하게 한다(자리잡기/반동 생성).
         // 접선 펌핑은 지면 그립 마찰에 짓밟혀 안 움직이고, X를 잠그면(FreezePositionX) 앞뒤로 못 움직이며

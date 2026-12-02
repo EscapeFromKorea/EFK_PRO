@@ -3,7 +3,7 @@ using UnityEngine;
 namespace Map2KitchenDraft
 {
     /// <summary>Kitchen map review controls and the confirmed key-only exit condition.</summary>
-    public sealed class KitchenDraftController : MonoBehaviour, IMpSynced, IMpEventSink
+    public sealed class KitchenDraftController : MonoBehaviour, IMpSynced, IMpEventSink, IInteractionProvider
     {
         public Transform[] chapterStarts;
         public string[] chapterNames;
@@ -136,21 +136,21 @@ namespace Map2KitchenDraft
             {
                 CurrentChapter = FindChapter(actor.position);
                 TrackSinkVisit(actor);
-                if (Input.GetKeyDown(KeyCode.E) && !(MpSync.Active && InputGate.Blocked)) TryCollectKey(actor);
             }
 
             if (MpSync.Active)
             {
                 // 검토용 구역 이동·전체 초기화는 팀 상태를 PC마다 어긋나게 하므로 멀티에서는 쓰지 않는다
-                if (Input.GetKeyDown(KeyCode.R) && !InputGate.Blocked) RecoverOwnShape();
+                // 체크포인트를 밟은 뒤의 R은 RespawnController가 처리한다 — 첫 체크포인트 전에만 구역 시작점으로 보낸다.
+                if (RespawnZone.Active == null && Input.GetKeyDown(KeyCode.R) && !InputGate.Blocked) RecoverOwnShape();
                 if (Input.GetKeyDown(KeyCode.F1)) showReviewHelp = !showReviewHelp;
                 return;
             }
 
-            // 싱글 테스트 전용: 1–7 = 해당 구역 시작점으로 이동, F2 = 안내(F1 도형 모으기는 PlayerControlSwitcher가 전 맵 공통으로 처리).
+            // 싱글 테스트 전용: 1–7 = 해당 구역 시작점으로 이동(에디터·개발 빌드만), F2 = 안내(F1 도형 모으기는 PlayerControlSwitcher가 전 맵 공통으로 처리).
             // R은 여기서 처리하지 않는다 — RespawnController가 마지막 체크포인트로 복귀시킨다(예전엔 ResetDraft가 CH1로 되감았다).
             if (InputGate.Blocked) return;
-            for (int index = 0; index < 7; index++)
+            for (int index = 0; index < 7 && Debug.isDebugBuild; index++)
             {
                 if (Input.GetKeyDown((KeyCode)((int)KeyCode.Alpha1 + index)))
                 {
@@ -203,6 +203,25 @@ namespace Map2KitchenDraft
                 pursuer.ResetPursuit();
             // Only the selected shape moves. Other shapes retain their positions.
             PreviewChapter(0);
+        }
+
+        private System.Action onCollectKey;
+        private void OnEnable() => InteractionController.Register(this);
+        private void OnDisable() => InteractionController.Unregister(this);
+
+        // 열쇠는 중앙 입력(E)으로 줍는다 — 다른 E 기믹과 한 번에 같이 눌리지 않는다.
+        public void CollectActions(System.Collections.Generic.List<InteractionAction> into)
+        {
+            PlayerMover p = InteractionController.Controlled;
+            if (p == null || HasKey || key == null) return;
+            float d = Vector3.Distance(p.transform.position, key.position);
+            if (d > interactionRadius) return;
+            onCollectKey ??= () => { if (InteractionController.Controlled != null) TryCollectKey(InteractionController.Controlled.transform); };
+            into.Add(new InteractionAction
+            {
+                channel = InteractionChannel.Hand, trigger = InteractionTrigger.Tap, verb = "열쇠 줍기", enabled = true,
+                priority = InteractionPriority.Panel, distance = d, execute = onCollectKey,
+            });
         }
 
         public bool TryCollectKey(Transform actor)
@@ -364,7 +383,7 @@ namespace Map2KitchenDraft
                     Fill(new Rect(870, 78, 390, 185), new Color(.055f, .09f, .11f, .94f));
                     Fill(new Rect(870, 78, 390, 4), new Color(.49f, .84f, .78f, 1f));
                     GUI.Label(new Rect(890, 93, 350, 33), "플레이 안내", titleStyle);
-                    GUI.Label(new Rect(890, 133, 350, 30), "1–7 구역 이동  F1 모으기  R 체크포인트", labelStyle);
+                    GUI.Label(new Rect(890, 133, 350, 30), (!MpSync.Active && Debug.isDebugBuild ? "1–7 구역 이동  " : "") + (MpSync.Active ? "R 체크포인트" : "F1 모으기  R 체크포인트"), labelStyle);
                     GUI.Label(new Rect(890, 165, 350, 30), MpSync.Active ? "Esc  커서 해제     F1  안내 닫기" : "Esc  커서 해제     F2  안내 닫기", labelStyle);
                     GUI.Label(new Rect(890, 209, 350, 30),
                         HasVisitedSink ? "싱크대 내부 통과 확인" : "싱크대 내부를 지나가세요", smallStyle);

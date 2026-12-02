@@ -29,7 +29,7 @@ public class MpMenu : MonoBehaviour
         Cursor.lockState = CursorLockMode.None;
         UnloadStrayScenes();
         if (v == V.Settings && (pause == null || !pause.SettingsOpen)) v = V.Home;
-        if (v != V.Lobby || MpNet.I == null || MpNet.I.Session != null) return;
+        if (v != V.Lobby || MpNet.I == null || MpNet.I.Session != null || MpNet.I.Leaving) return;
         v = V.Multi;
         msg = MpNet.Message; MpNet.Message = null;
     }
@@ -124,7 +124,7 @@ public class MpMenu : MonoBehaviour
     {
         var L = MpLobby.I;
         var mp = MpNet.I;
-        if (L == null || L.Owners.Count < 3) // 클라이언트: 로비 오브젝트가 도착할 때까지
+        if (L == null || L.Owners.Count < 3 || mp.Session == null) // 클라이언트: 로비 오브젝트가 도착할 때까지
         {
             GUILayout.Label("로비 불러오는 중…");
             if (GUILayout.Button("나가기")) _ = mp.Leave(null);

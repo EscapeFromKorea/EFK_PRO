@@ -10,6 +10,7 @@ using UnityEngine.SceneManagement;
 
 /// <summary>
 /// 개발 빌드 전용 자동 점검. 싱글: -spsmoke / 멀티: -mpsmoke host|client -slot N -map N -codefile 경로.
+/// 맵 4 재접속 점검은 -map 3 -rejoin, 로딩 중 이탈 점검은 -loadleave, 방 생성·입장 점검은 -roomcheck.
 /// 맵 1 재접속 점검은 -map 0에 -rejoin(일반 깃발) 또는 -rejointeam(팀 깃발·재접속 스폰)을 더한다.
 /// 결과는 로그의 [Smoke] 줄. 기믹 조작감은 확인하지 못한다 — 진입·복귀·일시정지·컨트롤러·이동·스폰만 본다.
 /// </summary>
@@ -573,6 +574,16 @@ public class MpSmoke : MonoBehaviour
         yield return new WaitForSecondsRealtime(3f);
         if (slot == 0)
         {
+            // 날벌레 함정: 나는 동안 그 자리에 서면 내 몸이 맞아야 한다(몸은 DDOL 씬에 있다)
+            var fly = FindFirstObjectByType<KitchenInsectFlightTrap>();
+            float flyEnd = Time.realtimeSinceStartup + 12f;
+            while (fly.HitCount == 0 && Time.realtimeSinceStartup < flyEnd)
+            {
+                if (fly.IsFlying) Put(me, fly.CurrentPosition);
+                yield return new WaitForFixedUpdate();
+            }
+            Check(fly.HitCount > 0, "맵2 날벌레 함정 피격");
+            yield return Until(() => !me.GetComponent<PlayerMover>().ExternallyDriven, 10f);
             var shape = me.GetComponent<PlayerShapeController>();
             float s0 = me.localScale.x;
             shape.ToggleScale(PlayerShapeController.EScaleState.Grown);
@@ -624,6 +635,229 @@ public class MpSmoke : MonoBehaviour
             yield return Until(() => Mathf.Abs(body.localScale.x - s0) < 0.02f, 25f);
             Check(Mathf.Abs(body.localScale.x - s0) < 0.02f, $"멀티 다른 PC에서 기본 크기 복귀 ({body.localScale.x:F2})");
         }
+    }
+
+    // 맵 4 재접속: 안내 HUD 표시, 볼을 든 채 끊김 → 원위치, 단말을 연 채 나감 → ESC 잠금 해제, 재접속 PC의 볼 상태
+    IEnumerator CheckLabRejoinMp(int slot)
+    {
+        var mp = MpNet.I;
+        string code = mp.Session.Code;
+        var hud = FindFirstObjectByType<Lab_MapPresentation>();
+        yield return Until(() => hud.CurrentSectorId != 0, 10f);
+        Check(hud.CurrentSectorId == 1, $"맵4 멀티 안내 HUD 섹터 인식 ({hud.CurrentSectorId})");
+        EnergyBall Ball(EnergyColor c) => FindObjectsByType<EnergyBall>(FindObjectsSortMode.None).First(b => b.color == c);
+        yield return Barrier("lr-start", slot);
+        if (slot != 0)
+        {
+            var me = NetProtoRunner.LocalPlayer;
+            if (!me.TryGetComponent(out PlayerEnergyReceiver r)) r = me.gameObject.AddComponent<PlayerEnergyReceiver>();
+            r.TryPickup(Ball(slot == 1 ? EnergyColor.Orange : EnergyColor.Blue));
+        }
+        yield return Until(() => Ball(EnergyColor.Orange).State == EnergyBall.BallState.Carried && Ball(EnergyColor.Blue).State == EnergyBall.BallState.Carried, 12f);
+        Check(Ball(EnergyColor.Orange).Owner != null && Ball(EnergyColor.Blue).Owner != null, "맵4 볼 두 개를 각각 듦");
+        yield return Barrier("lr-carried", slot);
+        if (slot == 2)
+        {
+            var terminal = FirstByName<ManagerChapterController>().station.slot;
+            terminal.HandleInteract(NetProtoRunner.LocalPlayer.GetComponent<PlayerMover>());
+            yield return Until(() => terminal.IsPanelOpen, 10f);
+            Check(InputGate.PanelOpenCount == 1, "맵4 단말 화면 열림");
+            FlushErrors("맵4 재접속 전");
+            var leave = mp.Leave(null);
+            yield return Until(() => leave.IsCompleted, 20f);
+            yield return BackHome("맵4 단말을 연 채 나가기");
+            Check(InputGate.PanelOpenCount == 0, $"맵4 단말을 연 채 나간 뒤 ESC 사용 가능 (열린 화면 {InputGate.PanelOpenCount})");
+            yield return new WaitForSecondsRealtime(5f);
+            var c = mp.JoinRoom(code); yield return Until(() => c.IsCompleted, 40f);
+            Check(c.IsCompleted && c.Result == null, "맵4 재접속 " + (c.IsCompleted ? c.Result : "시간 초과"));
+            yield return Until(() => NetProtoRunner.LocalPlayer != null, 120f);
+            yield return new WaitForSecondsRealtime(3f);
+            Check(NetProtoRunner.LocalPlayer != null, "맵4 재접속 후 내 도형 스폰");
+            Check(!errors.Any(e => e.Contains("NullReference")), "맵4 재접속 중 널 참조 없음");
+        }
+        else yield return Until(() => Ball(EnergyColor.Blue).State == EnergyBall.BallState.Ground, 25f);
+        Check(Ball(EnergyColor.Blue).State == EnergyBall.BallState.Ground, "맵4 든 사람이 끊긴 볼이 바닥으로 복귀");
+        Check(Ball(EnergyColor.Blue).GetComponentsInChildren<Renderer>().All(x => x.enabled) && Ball(EnergyColor.Blue).transform.position.sqrMagnitude > 1f, "맵4 돌아온 볼이 원래 자리에 보임");
+        Check(Ball(EnergyColor.Orange).State == EnergyBall.BallState.Carried && Ball(EnergyColor.Orange).Owner != null, "맵4 남이 든 볼 상태 유지");
+        yield return Barrier("lr-back", slot);
+    }
+
+    // 머리 위로 든 블록(키네마틱)이 카메라를 도형 쪽으로 당기지 않아야 한다
+    IEnumerator CheckHeldBlockCamera(string map)
+    {
+        var cam = FindFirstObjectByType<PlayerFollowCamera>();
+        var block = FindFirstObjectByType<SnapBlock>();
+        if (cam == null || block == null || cam.target == null) { Debug.Log($"[Smoke] SKIP {map} 블록·카메라 없음"); yield break; }
+        yield return new WaitForSecondsRealtime(1f);
+        float before = Vector3.Distance(cam.transform.position, cam.target.position);
+        var rb = block.GetComponent<Rigidbody>();
+        Vector3 home = rb.position;
+        rb.isKinematic = true;
+        block.enabled = false;
+        foreach (var c in cam.target.GetComponentsInChildren<Collider>()) Physics.IgnoreCollision(block.GetComponent<Collider>(), c, true);
+        float end = Time.realtimeSinceStartup + 1.5f;
+        while (Time.realtimeSinceStartup < end) { rb.position = block.transform.position = cam.target.position + Vector3.up * 1.1f; yield return null; }
+        float held = Vector3.Distance(cam.transform.position, cam.target.position);
+        Check(held > before * 0.8f, $"{map} 블록을 들어도 카메라 거리 유지 ({before:F1}→{held:F1})");
+        rb.position = block.transform.position = home;
+        block.enabled = true;
+        rb.isKinematic = false;
+    }
+
+    // 방 생성·입장: 틀린 코드 → 로비에서 나갔다 다시 입장 → 방장 이탈 → 방 다시 만들기·시작 → 시작된 방에 모르는 사람 입장 거부
+    IEnumerator CheckRooms(MpNet mp, bool host, int slot, string file)
+    {
+        IEnumerator Join(string room, string what, Action<string> result)
+        {
+            var c = mp.JoinRoom(room); yield return Until(() => c.IsCompleted, 40f);
+            result(c.IsCompleted ? c.Result : "시간 초과");
+            Debug.Log($"[Smoke] INFO {what} 결과='{(c.IsCompleted ? c.Result : "시간 초과")}'");
+        }
+        string err = null;
+        IEnumerator Enter(string f, string what)
+        {
+            if (host)
+            {
+                var c = mp.CreateRoom(); yield return Until(() => c.IsCompleted, 40f);
+                Check(c.IsCompleted && c.Result == null && mp.Session != null, what + " 방 생성 " + (c.IsCompleted ? c.Result : "시간 초과"));
+                File.WriteAllText(f + ".tmp", mp.Session.Code);
+                File.Move(f + ".tmp", f);
+            }
+            else
+            {
+                yield return Until(() => File.Exists(f) && new FileInfo(f).Length > 0, 90f);
+                yield return Join(File.ReadAllText(f), what + " 입장", r => err = r);
+                Check(err == null, what + " 방 입장 " + err);
+            }
+            yield return Until(() => MpLobby.I != null && MpLobby.I.IsSpawned && MpLobby.I.Owners.Count == 3, 20f);
+            MpLobby.I.ClaimSlotRpc(slot);
+            yield return Until(() => MpLobby.I.Owners[slot] == mp.NM.LocalClientId, 10f);
+            Check(MpLobby.I.SlotOf(mp.NM.LocalClientId) == slot, what + " 도형 선택");
+        }
+
+        if (slot == 2)
+        {
+            foreach (string bad in new[] { "ZZZZZZ", "BCDFGH" }) // 쓸 수 없는 글자 / 형식은 맞지만 없는 방
+            {
+                yield return Join(bad, "없는 코드", r => err = r);
+                Check(err != null && err.StartsWith("잘못된 코드") && mp.Session == null && MpLobby.I == null, "없는 코드 거부: " + err);
+                yield return new WaitForSecondsRealtime(3f);
+            }
+        }
+        yield return Enter(file, "첫 방");
+        yield return Barrier("rc-in", slot);
+        var L = MpLobby.I;
+
+        // 이미 점유된 도형은 못 고르고, 로비에서 나가면 도형이 비며 같은 코드로 다시 들어올 수 있다
+        if (slot == 2) { L.ClaimSlotRpc(0); yield return new WaitForSecondsRealtime(2f); Check(L.SlotOf(mp.NM.LocalClientId) == 2 && L.Owners[0] != mp.NM.LocalClientId, "점유된 도형 선택 거부"); }
+        yield return Barrier("rc-taken", slot);
+        if (slot == 1)
+        {
+            L.SetReadyRpc(true);
+            yield return new WaitForSecondsRealtime(1f);
+            string room = mp.Session.Code;
+            var leave = mp.Leave(null); yield return Until(() => leave.IsCompleted, 20f);
+            Check(mp.Session == null && MpLobby.I == null && SceneManager.GetActiveScene().name == MpNet.HomeScene, "로비에서 나가기");
+            yield return new WaitForSecondsRealtime(8f);
+            yield return Join(room, "로비 재입장", r => err = r);
+            Check(err == null, "로비 나간 뒤 같은 코드로 다시 입장 " + err);
+            yield return Until(() => MpLobby.I != null && MpLobby.I.IsSpawned && MpLobby.I.Owners.Count == 3, 20f);
+            MpLobby.I.ClaimSlotRpc(1);
+            yield return Until(() => MpLobby.I.SlotOf(mp.NM.LocalClientId) == 1, 10f);
+            Check(MpLobby.I.SlotOf(mp.NM.LocalClientId) == 1 && !MpLobby.I.Ready[1], "다시 들어와 같은 도형 선택·준비는 해제 상태");
+        }
+        else
+        {
+            yield return Until(() => L.Owners[1] == MpLobby.Empty, 15f);
+            Check(L.Owners[1] == MpLobby.Empty && !L.Ready[1], "나간 사람의 도형·준비가 비워짐");
+            yield return Until(() => L.Owners[1] != MpLobby.Empty, 60f);
+            Check(L.Owners[1] != MpLobby.Empty, "다시 들어온 사람의 도형 공유");
+        }
+        yield return Barrier("rc-back", slot);
+
+        // 방장 이탈: 참가자는 홈에 남고 이유가 표시된다
+        if (host)
+        {
+            yield return new WaitForSecondsRealtime(2f);
+            var leave = mp.Leave(null); yield return Until(() => leave.IsCompleted, 20f);
+        }
+        yield return Until(() => mp.Session == null && MpLobby.I == null && !mp.Leaving, 40f);
+        Check(mp.Session == null && MpLobby.I == null && SceneManager.GetActiveScene().name == MpNet.HomeScene, "방장 이탈 후 세션 정리·홈 유지");
+        if (!host) Check(MpNet.Message != null && MpNet.Message.Contains("방장"), $"방장 이탈 안내 '{MpNet.Message}'");
+        MpNet.Message = null;
+        FlushErrors("방장 이탈");
+        yield return new WaitForSecondsRealtime(3f);
+
+        // 방 다시 만들기 → 시작
+        yield return Enter(file + ".2", "둘째 방");
+        L = MpLobby.I;
+        L.SetReadyRpc(true);
+        if (host)
+        {
+            L.SetMapRpc(0);
+            yield return Until(() => L.CanStart, 90f);
+            Check(L.CanStart, "둘째 방 3명 준비 완료");
+            L.StartRpc();
+        }
+        yield return Until(() => Active == MpLobby.MapScenes[0], 90f);
+        yield return Until(() => NetProtoRunner.LocalPlayer != null, 90f);
+        Check(NetProtoRunner.LocalPlayer != null, "둘째 방 시작 후 내 도형 스폰");
+        yield return Barrier("rc-play", slot);
+
+        // 시작된 방: 다른 사람(토큰이 다른 실행)은 이유와 함께 거부, 원래 사람은 재입장
+        if (slot == 2)
+        {
+            string room = mp.Session.Code;
+            var leave = mp.Leave(null); yield return Until(() => leave.IsCompleted, 20f);
+            yield return BackHome("시작 후 나가기");
+            yield return new WaitForSecondsRealtime(4f);
+            var token = typeof(MpNet).GetField("Token", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+            string mine = (string)token.GetValue(null);
+            token.SetValue(null, "stranger");
+            yield return Join(room, "시작된 방에 다른 사람 입장", r => err = r);
+            Check(err != null && err.Contains("이미 시작된") && mp.Session == null, "시작된 방 거부 이유 표시: " + err);
+            yield return Until(() => !mp.Leaving, 20f);
+            Check(MpNet.Message == null, $"거부 뒤 남은 안내 문구 없음 '{MpNet.Message}'");
+            token.SetValue(null, mine);
+            yield return new WaitForSecondsRealtime(4f);
+            yield return Join(room, "원래 사람 재입장", r => err = r);
+            Check(err == null, "거부당한 뒤 원래 사람 재입장 " + err);
+            yield return Until(() => NetProtoRunner.LocalPlayer != null, 90f);
+            Check(NetProtoRunner.LocalPlayer != null, "재입장 후 내 도형 스폰");
+        }
+        yield return Barrier("rc-end", slot);
+        FlushErrors("방 생성·입장");
+        yield return new WaitForSecondsRealtime(host ? 6f : 1f);
+        var last = mp.Leave(null); yield return Until(() => last.IsCompleted, 20f);
+        yield return BackHome("마지막 나가기");
+    }
+
+    // 로딩 중 이탈: 슬롯 1은 시작 직후 나가고(홈으로 돌아와야 한다), 슬롯 2는 남들이 다 불러온 뒤 나간다(남은 방장의 도형이 나와야 한다)
+    IEnumerator CheckLoadLeave(MpLobby L, int slot, string path)
+    {
+        var mp = MpNet.I;
+        yield return Until(() => L == null || L.Round.Value > 0, 90f);
+        if (slot == 0)
+        {
+            yield return Until(() => Active == path, 90f);
+            yield return Until(() => NetProtoRunner.LocalPlayer != null, 60f);
+            Check(NetProtoRunner.LocalPlayer != null, "로딩 중 두 명이 나가도 남은 사람의 도형 스폰");
+            yield return new WaitForSecondsRealtime(3f);
+            int n = FindObjectsByType<NetProtoPlayer>(FindObjectsSortMode.None).Length;
+            Check(n == 1, $"나간 사람의 도형 없음 ({n})");
+        }
+        else if (slot == 2) System.Threading.Thread.Sleep(15000); // 느린 PC 흉내 — 남들이 먼저 다 불러온다
+        var session = mp.Session;
+        if (slot == 1) mp.Session = null; // 세션 정리가 맵 로드보다 먼저 끝난 상황(끊김)을 만든다 — 홈 화면인 채로 나가기가 진행된다
+        var leave = mp.Leave(null);
+        yield return Until(() => mp.Session == null, 30f);
+        Debug.Log($"[Smoke] INFO 세션을 나간 순간 씬={SceneManager.GetActiveScene().name} 로딩중={MpGame.Loading}");
+        yield return Until(() => leave.IsCompleted, 60f);
+        yield return new WaitForSecondsRealtime(slot == 0 ? 2f : 20f);
+        yield return BackHome("로딩 중 나가기");
+        Check(MpNet.I.Session == null && MpLobby.I == null, "로딩 중 나가기 후 세션 정리");
+        if (slot == 1) _ = session.LeaveAsync();
+        FlushErrors("로딩 중 나가기");
     }
 
     // 재접속 후 체크포인트 갱신: A(재접속 전) → 슬롯 2 나갔다 재접속 → B(재접속자) → C(슬롯 1)
@@ -688,7 +922,7 @@ public class MpSmoke : MonoBehaviour
         if (MpSync.IsServer)
             foreach (var sw in FindObjectsByType<CoopSwitch>(FindObjectsSortMode.None))
             {
-                typeof(CoopSwitch).GetMethod("Set", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).Invoke(sw, null);
+                typeof(CoopSwitch).GetMethod("Apply", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).Invoke(sw, new object[] { true });
                 MpSync.Publish((uint)typeof(CoopSwitch).GetField("syncId", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(sw), 0, 1);
             }
         yield return Barrier("tm-a", slot);
@@ -777,6 +1011,7 @@ public class MpSmoke : MonoBehaviour
             FindFirstObjectByType<MpMenu>().StartSingle(i);
             yield return WaitMap(i);
             yield return CheckPlayable(i);
+            if (i >= 2) yield return CheckHeldBlockCamera("맵" + (i + 1));
             if (i == 0)
             {
                 var rider = Movers.First(m => m.IsControlled).transform;
@@ -828,6 +1063,7 @@ public class MpSmoke : MonoBehaviour
         string file = Arg("-codefile");
         yield return Until(() => FindFirstObjectByType<MpMenu>() != null, 20f);
         var mp = MpNet.Ensure();
+        if (args.Contains("-roomcheck")) { yield return CheckRooms(mp, host, slot, file); yield break; }
         if (host)
         {
             var c = mp.CreateRoom(); yield return Until(() => c.IsCompleted, 40f);
@@ -854,6 +1090,7 @@ public class MpSmoke : MonoBehaviour
             L.StartRpc();
         }
         string path = MpLobby.MapScenes[map];
+        if (args.Contains("-loadleave")) { yield return CheckLoadLeave(L, slot, path); yield break; }
         yield return Until(() => Active == path, 90f);
         yield return Until(() => NetProtoRunner.LocalPlayer != null, 90f);
         Check(NetProtoRunner.LocalPlayer != null, $"맵{map + 1} 내 도형 스폰");
@@ -882,6 +1119,7 @@ public class MpSmoke : MonoBehaviour
         Check(Mathf.Abs(me.position.y - y1) < 1f, $"멀티 맵{map + 1} 바닥 위 유지 (y {y1:F2}→{me.position.y:F2})");
         if (map == 1) yield return CheckKitchenMp(L, slot);
         else if (map == 2) yield return CheckToyWorldMp(L, slot);
+        else if (map == 3 && args.Contains("-rejoin")) yield return CheckLabRejoinMp(slot);
         else if (map == 3) { yield return CheckHazardsMp(slot, host); yield return CheckScaleResetMp(L, slot, host, map); yield return CheckLabPuzzlesMp(L, slot, host); }
         else if (args.Contains("-rejointeam")) { yield return CheckRejoinTeamCheckpoint(slot); }
         else if (args.Contains("-rejoin")) { yield return CheckRejoinCheckpoint(slot); }

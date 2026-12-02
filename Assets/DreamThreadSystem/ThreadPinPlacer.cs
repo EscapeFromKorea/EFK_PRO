@@ -361,7 +361,7 @@ public class ThreadPinPlacer : MonoBehaviour, IInteractionProvider, IMpSynced, I
             DetachFromWall(withLeap: false);
             return;
         }
-        if (!attachedMover.IsControlled) return;
+        if (!attachedMover.IsControlled || attachedMover.InputLocked) return;
 
         // 떼기(E 탭)는 중앙 입력이 처리한다(CollectActions). 여기는 점프 도약 탈착만 읽는다.
         // 점프: 위로 도약하며 탈착. 고리는 박은 자리에 남는다.

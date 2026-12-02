@@ -43,12 +43,14 @@ public class PauseMenuController : MonoBehaviour
     // ── 열기/닫기 ─────────────────────────────────────────────
     bool _wasLocked, _camOrbitWas;
     float _prevTimeScale = 1f;
+    UnityEngine.SceneManagement.Scene _openScene;
     PlayerFollowCamera _cam;
 
     void Open()
     {
         _state = State.Main;
         _settingsFromHome = false;
+        _openScene = UnityEngine.SceneManagement.SceneManager.GetActiveScene();
         InputGate.Blocked = true;
         _wasLocked = Cursor.lockState == CursorLockMode.Locked;
         // PlayerFollowCamera는 건드리지 않고 공개 필드만 끈다 — 클릭 재잠금과 시점 회전, ESC 커서 해제가 같이 멈춘다.
@@ -115,6 +117,9 @@ public class PauseMenuController : MonoBehaviour
             _confirmLeft -= Time.unscaledDeltaTime;
             if (_confirmLeft <= 0f) RevertScreen();
         }
+
+        // [멀티] 메뉴를 연 사이 방장이 다음 맵으로 넘기거나 방이 닫히면 메뉴를 닫는다 — 새 맵의 도형·카메라는 잠기지 않아 메뉴 뒤에서 움직인다.
+        if (_state != State.Closed && !_settingsFromHome && UnityEngine.SceneManagement.SceneManager.GetActiveScene() != _openScene) Close();
 
         if (LevelManager.Instance != null && LevelManager.Instance.IsCleared) return;
         if (!Input.GetKeyDown(KeyCode.Escape)) return;

@@ -20,8 +20,8 @@ public sealed class CoopSwitch : MonoBehaviour, IMpSynced
 
     private void Awake()
     {
-        syncId = MpSync.Register(this);
         if (indicator != null) idleMaterial = indicator.sharedMaterial;
+        syncId = MpSync.Register(this); // 재접속이면 여기서 켜진 상태가 적용된다 — 꺼진 색을 먼저 기억한다
     }
 
     private void OnDestroy() => MpSync.Unregister(syncId, this);

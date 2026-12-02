@@ -134,6 +134,7 @@ public class RoleSlot : MonoBehaviour, IInteractionProvider, IMpSynced, IMpEvent
 
     private void OnDisable()
     {
+        ClosePanel(); // 화면이 열린 채 맵이 내려가면 InputGate의 열린 화면 수가 남아 다음 맵에서 ESC 메뉴가 안 열린다
         if (manager != null) manager.UnregisterSlot(this);
         InteractionController.Unregister(this);
     }
@@ -228,7 +229,7 @@ public class RoleSlot : MonoBehaviour, IInteractionProvider, IMpSynced, IMpEvent
     /// <summary>화면만 닫는다(점유 유지). 열려 있지 않으면 아무 일도 없다.</summary>
     public void ClosePanel()
     {
-        if (PanelUser == null) return;
+        if (PanelUser is null) return; // Unity의 == null이 아니다 — 몸이 먼저 파괴됐어도 열림 수는 되돌려야 한다
         PlayerMover closedBy = PanelUser;
         PanelUser = null;
         InputGate.PanelClosed(); // ESC가 이 화면을 닫을 때 일시정지 메뉴가 같이 열리지 않게 한다(PauseMenuSystem).
@@ -238,7 +239,7 @@ public class RoleSlot : MonoBehaviour, IInteractionProvider, IMpSynced, IMpEvent
     private void OpenPanel(PlayerMover p)
     {
         // 이미 화면이 열린 채 다른 사용자로 덮어쓰이면 열림 수를 한 번 더 올리지 않는다.
-        if (PanelUser == null) InputGate.PanelOpened();
+        if (PanelUser is null) InputGate.PanelOpened();
         PanelUser = p;
         PanelOpened?.Invoke(p);
     }

@@ -62,7 +62,7 @@ public class MpLobby : NetworkBehaviour
     public void ServerSyncClear() { if (!IsServer) return; SyncVals.Clear(); syncIdx.Clear(); PoseVals.Clear(); poseIdx.Clear(); }
 
     // 서버 → 몸 주인 PC: 이 몸을 체크포인트로 복귀시켜라(낙하 판정 등을 서버가 했을 때)
-    [Rpc(SendTo.SpecifiedInParams)]
+    [Rpc(SendTo.SpecifiedInParams, InvokePermission = RpcInvokePermission.Server)]
     public void RespawnBodyRpc(ulong networkObjectId, uint safePointId, RpcParams rpcParams = default)
     {
         if (!NetworkManager.SpawnManager.SpawnedObjects.TryGetValue(networkObjectId, out var no) || !no.IsOwner) return;
@@ -73,7 +73,7 @@ public class MpLobby : NetworkBehaviour
     }
 
     // 서버 → 몸 주인 PC: 팀 이동 등으로 이 몸을 옮겨라
-    [Rpc(SendTo.SpecifiedInParams)]
+    [Rpc(SendTo.SpecifiedInParams, InvokePermission = RpcInvokePermission.Server)]
     public void MoveBodyRpc(ulong networkObjectId, Vector3 position, RpcParams rpcParams = default)
     {
         if (NetworkManager.SpawnManager.SpawnedObjects.TryGetValue(networkObjectId, out var no) && no.IsOwner)
@@ -92,11 +92,11 @@ public class MpLobby : NetworkBehaviour
     }
 
     // 서버 → 참가자 PC: 단말 안내 문구 등
-    [Rpc(SendTo.NotServer)]
+    [Rpc(SendTo.NotServer, InvokePermission = RpcInvokePermission.Server)]
     public void TextRpc(uint id, string text) => MpSync.ApplyText(id, text);
 
     // 서버 → 정육면체 주인 PC: 도킹된 블록의 몸 기준 상대 자세. 주인 PC가 도킹 블록을 로컬에서 직접 따라오게 한다(지연 없이)
-    [Rpc(SendTo.SpecifiedInParams)]
+    [Rpc(SendTo.SpecifiedInParams, InvokePermission = RpcInvokePermission.Server)]
     public void DockInfoRpc(uint blockId, bool begin, ulong cubeNetId, Vector3 relPos, Quaternion relRot, RpcParams rpcParams = default)
     {
         if (MpSync.Find(blockId) is SnapBlock sb) sb.MpLocalDock(begin, cubeNetId, relPos, relRot);
@@ -230,9 +230,17 @@ public class MpLobby : NetworkBehaviour
         ulong who = p.Receive.SenderClientId;
         if (!loaded.Add(who)) return;
         if (shapes.Count > 0) { int mine = SlotOf(who); if (mine >= 0) SpawnShape(mine); return; } // 재접속·늦은 합류: 내 슬롯 도형만
-        int expected = 0;
-        for (int i = 0; i < 3; i++) if (Connected(Owners[i])) expected++; // 끊겨 있는 예약 슬롯은 기다리지 않는다
-        if (loaded.Count < expected) return;
+        TrySpawnAll();
+    }
+
+    // 접속 중인 슬롯 주인이 모두 불러왔으면 도형을 낸다. 끊겨 있는 예약 슬롯은 기다리지 않으므로, 로딩 중 누가 나갔을 때도 다시 부른다
+    void TrySpawnAll()
+    {
+        if (shapes.Count > 0 || NetworkManager.ShutdownInProgress) return;
+        loaded.RemoveWhere(id => !Connected(id));
+        if (loaded.Count == 0) return;
+        for (int slot = 0; slot < 3; slot++)
+            if (Connected(Owners[slot]) && !loaded.Contains(Owners[slot])) return;
         for (int slot = 0; slot < 3; slot++)
             if (Connected(Owners[slot])) SpawnShape(slot);
     }
@@ -251,7 +259,7 @@ public class MpLobby : NetworkBehaviour
     /// <summary>접속이 끊긴 사람의 슬롯 비우기(R-10). 시작 전에만.</summary>
     public void ServerFree(ulong clientId)
     {
-        if (Started.Value) return; // 시작 후 이탈 처리는 M6
+        if (Started.Value) { TrySpawnAll(); return; } // 시작 후엔 슬롯을 예약으로 남긴다(재접속)
         int s = SlotOf(clientId);
         if (s < 0) return;
         Owners[s] = Empty;
