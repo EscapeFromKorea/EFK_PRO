@@ -41,7 +41,7 @@ public sealed class PuzzleResetManager : MonoBehaviour, IMpEventSink
                 resettable.ResetPuzzleObject();
         }
 
-        if (!Input.GetKey(resetKey) || (MpSync.Active && InputGate.Blocked))
+        if (!Input.GetKey(resetKey) || InputGate.Blocked)
         {
             heldFor = 0f;
             return;

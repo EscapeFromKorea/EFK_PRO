@@ -29,6 +29,7 @@ public sealed class KitchenHotPlateLine : MonoBehaviour
     private readonly Dictionary<Rigidbody, Collider[]> bodyColliders = new Dictionary<Rigidbody, Collider[]>();
     private Rigidbody body;
     private MaterialPropertyBlock warningBlock;
+    private bool? shownWarning;
     private PhysicsMaterial slideMaterial;
     private bool initialized;
     private float lastCycleTime;
@@ -105,9 +106,11 @@ public sealed class KitchenHotPlateLine : MonoBehaviour
                 if (rider != null && !rider.isKinematic && MpSync.IsOwnBody(rider))
                     rider.position += delta;
 
-        if (warningRenderer != null)
+        bool warn = forward && SecondsUntilRecycle < 1.2f;
+        if (warningRenderer != null && shownWarning != warn)
         {
-            warningBlock.SetColor("_BaseColor", forward && SecondsUntilRecycle < 1.2f
+            shownWarning = warn;
+            warningBlock.SetColor("_BaseColor", warn
                 ? new Color(1f, .18f, .03f) : new Color(1f, .78f, .08f));
             warningRenderer.SetPropertyBlock(warningBlock);
         }

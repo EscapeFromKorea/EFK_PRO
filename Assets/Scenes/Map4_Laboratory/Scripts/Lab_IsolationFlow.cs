@@ -43,6 +43,9 @@ public sealed class Lab_IsolationFlow : MonoBehaviour, IMpSynced
         returningOutside.Clear();
     }
 
+    private PlayerMover[] movers;
+    private float nextMoverScan;
+
     private void Update()
     {
         if (controller == null || roleReturn == null || roleReturn.respawn == null) return;
@@ -53,7 +56,12 @@ public sealed class Lab_IsolationFlow : MonoBehaviour, IMpSynced
         if (controller.InsidePlayer == null) return;
 
         Transform localFrame = roleReturn.transform.parent;
-        foreach (PlayerMover mover in FindObjectsByType<PlayerMover>(FindObjectsSortMode.None))
+        if (movers == null || Time.unscaledTime >= nextMoverScan)
+        {
+            movers = FindObjectsByType<PlayerMover>(FindObjectsSortMode.None);
+            nextMoverScan = Time.unscaledTime + 0.5f;
+        }
+        foreach (PlayerMover mover in movers)
         {
             if (mover == null || mover.gameObject == controller.InsidePlayer || !MpSync.IsOwnBody(mover)) continue; // 복귀는 각자 자기 몸만
             Vector3 p = localFrame.InverseTransformPoint(mover.transform.position);

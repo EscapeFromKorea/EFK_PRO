@@ -62,7 +62,7 @@ public class MpLobby : NetworkBehaviour
     public void ServerSyncClear() { if (!IsServer) return; SyncVals.Clear(); syncIdx.Clear(); PoseVals.Clear(); poseIdx.Clear(); }
 
     // 서버 → 몸 주인 PC: 이 몸을 체크포인트로 복귀시켜라(낙하 판정 등을 서버가 했을 때)
-    [Rpc(SendTo.SpecifiedInParams)]
+    [Rpc(SendTo.SpecifiedInParams, InvokePermission = RpcInvokePermission.Server)]
     public void RespawnBodyRpc(ulong networkObjectId, uint safePointId, RpcParams rpcParams = default)
     {
         if (!NetworkManager.SpawnManager.SpawnedObjects.TryGetValue(networkObjectId, out var no) || !no.IsOwner) return;
@@ -73,7 +73,7 @@ public class MpLobby : NetworkBehaviour
     }
 
     // 서버 → 몸 주인 PC: 팀 이동 등으로 이 몸을 옮겨라
-    [Rpc(SendTo.SpecifiedInParams)]
+    [Rpc(SendTo.SpecifiedInParams, InvokePermission = RpcInvokePermission.Server)]
     public void MoveBodyRpc(ulong networkObjectId, Vector3 position, RpcParams rpcParams = default)
     {
         if (NetworkManager.SpawnManager.SpawnedObjects.TryGetValue(networkObjectId, out var no) && no.IsOwner)
@@ -92,11 +92,11 @@ public class MpLobby : NetworkBehaviour
     }
 
     // 서버 → 참가자 PC: 단말 안내 문구 등
-    [Rpc(SendTo.NotServer)]
+    [Rpc(SendTo.NotServer, InvokePermission = RpcInvokePermission.Server)]
     public void TextRpc(uint id, string text) => MpSync.ApplyText(id, text);
 
     // 서버 → 정육면체 주인 PC: 도킹된 블록의 몸 기준 상대 자세. 주인 PC가 도킹 블록을 로컬에서 직접 따라오게 한다(지연 없이)
-    [Rpc(SendTo.SpecifiedInParams)]
+    [Rpc(SendTo.SpecifiedInParams, InvokePermission = RpcInvokePermission.Server)]
     public void DockInfoRpc(uint blockId, bool begin, ulong cubeNetId, Vector3 relPos, Quaternion relRot, RpcParams rpcParams = default)
     {
         if (MpSync.Find(blockId) is SnapBlock sb) sb.MpLocalDock(begin, cubeNetId, relPos, relRot);

@@ -82,7 +82,8 @@ public class WiringPanel : MonoBehaviour, IMpSynced, IMpEventSink
         {
             int link = 0;
             if (outputPorts[i] != null && connections.TryGetValue(outputPorts[i].portId, out string input))
-                link = System.Array.FindIndex(inputPorts, p => p != null && p.portId == input) + 1;
+                for (int k = 0; k < inputPorts.Length && link == 0; k++) // 매 프레임이라 람다(캡처 할당)를 쓰지 않는다
+                    if (inputPorts[k] != null && inputPorts[k].portId == input) link = k + 1;
             MpSync.Publish(mpId, 3 + i, link);
         }
     }

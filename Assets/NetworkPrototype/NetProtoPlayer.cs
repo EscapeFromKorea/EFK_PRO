@@ -272,7 +272,7 @@ public class NetProtoPlayer : NetworkBehaviour
 
     void FixedUpdate()
     {
-        if (IsServer && Time.realtimeSinceStartup > nextDiag)
+        if (MpLobby.I == null && IsServer && Time.realtimeSinceStartup > nextDiag) // 프로토타입 측정용 — 실제 멀티 판에서는 초당 로그를 남기지 않는다
         {
             nextDiag = Time.realtimeSinceStartup + 1f;
             Debug.Log($"[NetProto] 서버측 owner={OwnerClientId} pos={rb.position:F2} vel={rb.linearVelocity:F2} axes={mover.RemoteAxes} yaw={mover.RemoteYaw:F0} controlled={mover.IsControlled} locked={mover.InputLocked} ext={mover.ExternallyDriven} kinematic={rb.isKinematic} moverEnabled={mover.enabled} remote={mover.UseRemoteInput}");

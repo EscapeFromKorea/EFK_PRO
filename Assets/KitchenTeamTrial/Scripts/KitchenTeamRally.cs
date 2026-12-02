@@ -1,11 +1,12 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
 /// Lets a solo player bring the two idle shapes to a cooperative station.
 /// Multiplayer players keep control of their own bodies and are never moved here.
 /// </summary>
-public sealed class KitchenTeamRally : MonoBehaviour
+public sealed class KitchenTeamRally : MonoBehaviour, IInteractionProvider
 {
     [SerializeField] private Transform[] arrivalSlots;
     [SerializeField] private float interactionRadius = 3.2f;
@@ -18,18 +19,30 @@ public sealed class KitchenTeamRally : MonoBehaviour
         arrivalSlots = slots;
     }
 
-    private void Update()
+    private System.Action onGather;
+
+    private void OnEnable() => InteractionController.Register(this);
+    private void OnDisable() => InteractionController.Unregister(this);
+
+    public void CollectActions(List<InteractionAction> into)
     {
-        if (MpSync.Active || InputGate.Blocked || Time.time < nextUseTime)
-            return;
+        if (MpSync.Active || Time.time < nextUseTime) return;
+        PlayerMover player = InteractionController.Controlled;
+        if (player == null) return;
+        float distance = Vector3.Distance(player.transform.position, transform.position);
+        if (distance > interactionRadius) return;
+        onGather ??= GatherFromInput;
+        into.Add(new InteractionAction
+        {
+            channel = InteractionChannel.Hand, trigger = InteractionTrigger.Tap, verb = "도형 집결", enabled = true,
+            priority = InteractionPriority.Panel, distance = distance, execute = onGather,
+        });
+    }
 
-        Transform active = PlayerControlSwitcher.ActiveTarget;
-        if (active == null ||
-            (active.position - transform.position).sqrMagnitude > interactionRadius * interactionRadius ||
-            !Input.GetKeyDown(KeyCode.E))
-            return;
-
-        GatherIdleShapes(active);
+    private void GatherFromInput()
+    {
+        if (InteractionController.Controlled == null) return;
+        GatherIdleShapes(InteractionController.Controlled.transform);
         nextUseTime = Time.time + repeatDelay;
     }
 
@@ -94,19 +107,5 @@ public sealed class KitchenTeamRally : MonoBehaviour
                 return slot;
         }
         return null;
-    }
-
-    private void OnGUI()
-    {
-        if (MpSync.Active || InputGate.Blocked)
-            return;
-
-        Transform active = PlayerControlSwitcher.ActiveTarget;
-        if (active == null ||
-            (active.position - transform.position).sqrMagnitude > interactionRadius * interactionRadius)
-            return;
-
-        GUI.Box(new Rect(Screen.width * 0.5f - 95f, Screen.height - 115f, 190f, 30f),
-            "E  도형 집결");
     }
 }

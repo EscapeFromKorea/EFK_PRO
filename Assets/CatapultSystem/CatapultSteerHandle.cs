@@ -297,7 +297,7 @@ public class CatapultSteerHandle : MonoBehaviour, IInteractionProvider, IMpSynce
         // 제멋대로 돈다 — `dockedMover.IsControlled`까지 함께 확인해야 "지금 실제로 이 구를 조작
         // 중"일 때만 반응한다(HandleDockInput의 C키 게이트가 이미 쓰는 것과 같은 조건, 클래스 상단
         // "입력 게이트" 주석 참고).
-        pendingHorizontal = (dockedBody != null && dockedMover != null && dockedMover.IsControlled)
+        pendingHorizontal = (dockedBody != null && dockedMover != null && dockedMover.IsControlled && !dockedMover.InputLocked)
             ? Input.GetAxis("Horizontal") : 0f;
 
         // 참가자 PC: 몸체는 서버가 돌리므로 입력을 서버로 보낸다(도킹 중에만, 20Hz)
