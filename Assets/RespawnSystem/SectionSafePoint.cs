@@ -59,15 +59,14 @@ public class SectionSafePoint : MonoBehaviour
     /// reserveSeconds를 주면 찾은 지점을 그 시간 동안 excluding 몫으로 예약한다(순간이동 전 이중 배정 방지).</summary>
     public bool TryGetAvailablePoint(PlayerMover excluding, out Vector3 point, float reserveSeconds = 0f)
     {
-        if (TryPick(transform.position, excluding, reserveSeconds, out point)) return true;
-
-        if (backupPoints != null)
+        // [멀티] 예약은 PC마다 따로라 같은 순간의 두 복귀를 못 막는다 — 슬롯마다 다른 지점부터 찾는다.
+        int count = 1 + (backupPoints != null ? backupPoints.Length : 0);
+        int first = MpSync.Active ? Mathf.Max(0, MpSync.SlotOf(excluding)) : 0;
+        for (int i = 0; i < count; i++)
         {
-            foreach (Transform backup in backupPoints)
-            {
-                if (backup == null) continue;
-                if (TryPick(backup.position, excluding, reserveSeconds, out point)) return true;
-            }
+            int k = (first + i) % count;
+            Transform candidate = k == 0 ? transform : backupPoints[k - 1];
+            if (candidate != null && TryPick(candidate.position, excluding, reserveSeconds, out point)) return true;
         }
 
         point = default;

@@ -40,8 +40,9 @@ public struct MpPose : INetworkSerializable, IEquatable<MpPose>
     public uint Key;
     public Vector3 P;
     public Quaternion R;
-    public void NetworkSerialize<T>(BufferSerializer<T> s) where T : IReaderWriter { s.SerializeValue(ref Key); s.SerializeValue(ref P); s.SerializeValue(ref R); }
-    public bool Equals(MpPose o) => Key == o.Key && P == o.P && R == o.R;
+    public uint Seq; // 서버가 이 자세를 낸 순번(단조 증가). 받는 쪽은 물체마다 이보다 옛 값을 버린다 — 비신뢰·목록 두 경로가 엇갈려 도착해도 마지막 자세가 남는다
+    public void NetworkSerialize<T>(BufferSerializer<T> s) where T : IReaderWriter { s.SerializeValue(ref Key); s.SerializeValue(ref P); s.SerializeValue(ref R); s.SerializeValue(ref Seq); }
+    public bool Equals(MpPose o) => Key == o.Key && P == o.P && R == o.R && Seq == o.Seq;
 }
 
 public struct MpVal : INetworkSerializable, IEquatable<MpVal>
@@ -109,7 +110,7 @@ public static class MpSync
     {
         if (m == null) return;
         var no = m.GetComponent<NetworkObject>();
-        if (!Active || no == null || no.IsOwner) { TeleportOwnBody(m.transform, position); return; }
+        if (!Active || no == null || no.IsOwner) { RespawnController.ReleaseHold(m); TeleportOwnBody(m.transform, position); return; }
         MpLobby.I.MoveBodyRpc(no.NetworkObjectId, position, MpLobby.I.NetworkManager.RpcTarget.Single(no.OwnerClientId, RpcTargetUse.Temp));
     }
 

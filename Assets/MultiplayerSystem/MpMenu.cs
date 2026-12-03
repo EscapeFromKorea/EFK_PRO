@@ -163,6 +163,9 @@ public class MpMenu : MonoBehaviour
             if (o == me)
             {
                 if (GUILayout.Button(L.Ready[i] ? "준비 해제" : "준비", GUILayout.Height(30))) L.SetReadyRpc(!L.Ready[i]);
+                GUI.enabled = !L.Ready[i]; // 슬롯 변경과 같이 준비 해제 후에만
+                if (GUILayout.Button("취소", GUILayout.Width(60), GUILayout.Height(30))) L.ReleaseSlotRpc();
+                GUI.enabled = true;
             }
             else
             {

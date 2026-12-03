@@ -23,18 +23,24 @@ public class Lab_ShapeProfileApplier : MonoBehaviour
             return;
         }
 
-        ApplyStats();
-        ApplyRigidbody();
-        ApplyMover();
-        ApplyGroundContact();
+        Apply(gameObject, profile);
     }
 
-    private void ApplyStats()
+    /// <summary>멀티의 몸은 이 컴포넌트가 없는 프리팹이라 맵4에서 스폰될 때 직접 적용한다(MpGame.ApplyMapProfile).</summary>
+    public static void Apply(GameObject body, Lab_ShapeProfile profile)
     {
-        PlayerShapeIdentity identity = GetComponent<PlayerShapeIdentity>();
+        ApplyStats(body, profile);
+        ApplyRigidbody(body, profile);
+        ApplyMover(body, profile);
+        ApplyGroundContact(body, profile);
+    }
+
+    private static void ApplyStats(GameObject body, Lab_ShapeProfile profile)
+    {
+        PlayerShapeIdentity identity = body.GetComponent<PlayerShapeIdentity>();
         if (identity == null)
         {
-            Debug.LogError($"[Lab_ShapeProfileApplier] '{name}'에 PlayerShapeIdentity가 없다 — Base 프리팹이 " +
+            Debug.LogError($"[Lab_ShapeProfileApplier] '{body.name}'에 PlayerShapeIdentity가 없다 — Base 프리팹이 " +
                             "팀 생성기(Tools/PlayerSystem/Create Player/*)로 만들어졌는지 확인해라.");
             return;
         }
@@ -42,9 +48,9 @@ public class Lab_ShapeProfileApplier : MonoBehaviour
             identity.stats = profile.statsAsset; // PlayerShapeIdentity.Start()가 이후 이 참조를 읽어 적용한다.
     }
 
-    private void ApplyRigidbody()
+    private static void ApplyRigidbody(GameObject body, Lab_ShapeProfile profile)
     {
-        Rigidbody rb = GetComponent<Rigidbody>();
+        Rigidbody rb = body.GetComponent<Rigidbody>();
         if (rb == null) return;
 
         rb.constraints = profile.constraints;
@@ -61,17 +67,17 @@ public class Lab_ShapeProfileApplier : MonoBehaviour
         if (profile.solverVelocityIterations > 0) rb.solverVelocityIterations = profile.solverVelocityIterations;
     }
 
-    private void ApplyMover()
+    private static void ApplyMover(GameObject body, Lab_ShapeProfile profile)
     {
-        PlayerMover mover = GetComponent<PlayerMover>();
+        PlayerMover mover = body.GetComponent<PlayerMover>();
         if (mover == null) return;
         if (profile.airControlMultiplierOverride > 0f) mover.airControlMultiplier = profile.airControlMultiplierOverride;
         if (profile.rollRadiusOverride > 0f) mover.rollRadius = profile.rollRadiusOverride;
     }
 
-    private void ApplyGroundContact()
+    private static void ApplyGroundContact(GameObject body, Lab_ShapeProfile profile)
     {
-        PlayerGroundContact contact = GetComponentInChildren<PlayerGroundContact>();
+        PlayerGroundContact contact = body.GetComponentInChildren<PlayerGroundContact>();
         if (contact == null) return;
         if (profile.groundCheckRadiusOverride > 0f) contact.groundCheckRadius = profile.groundCheckRadiusOverride;
         if (profile.groundCheckDistanceOverride > 0f) contact.groundCheckDistance = profile.groundCheckDistanceOverride;
