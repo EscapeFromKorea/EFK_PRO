@@ -40,8 +40,9 @@ public struct MpPose : INetworkSerializable, IEquatable<MpPose>
     public uint Key;
     public Vector3 P;
     public Quaternion R;
-    public void NetworkSerialize<T>(BufferSerializer<T> s) where T : IReaderWriter { s.SerializeValue(ref Key); s.SerializeValue(ref P); s.SerializeValue(ref R); }
-    public bool Equals(MpPose o) => Key == o.Key && P == o.P && R == o.R;
+    public uint Seq; // 서버가 이 자세를 낸 순번(단조 증가). 받는 쪽은 물체마다 이보다 옛 값을 버린다 — 비신뢰·목록 두 경로가 엇갈려 도착해도 마지막 자세가 남는다
+    public void NetworkSerialize<T>(BufferSerializer<T> s) where T : IReaderWriter { s.SerializeValue(ref Key); s.SerializeValue(ref P); s.SerializeValue(ref R); s.SerializeValue(ref Seq); }
+    public bool Equals(MpPose o) => Key == o.Key && P == o.P && R == o.R && Seq == o.Seq;
 }
 
 public struct MpVal : INetworkSerializable, IEquatable<MpVal>
@@ -189,22 +190,6 @@ public static class MpSync
     public static void PublishPose(uint id, Vector3 p, Quaternion r)
     {
         if (IsServer) MpLobby.I.ServerSetPose(id, p, r);
-    }
-
-    static readonly Dictionary<uint, float> liveAt = new Dictionary<uint, float>();
-
-    /// <summary>비신뢰로 온 자세. 순서가 뒤바뀐 묶음은 보내는 쪽 번호로 MpLobby가 이미 걸렀다.</summary>
-    internal static void ApplyLivePose(MpPose v)
-    {
-        liveAt[v.Key] = Time.unscaledTime;
-        ApplyPose(v);
-    }
-
-    /// <summary>목록(신뢰)으로 온 자세. 움직이는 중이면 손실로 늦게 도착한 옛 값이라 버린다 — 멈춘 뒤의 값은 간격이 벌어져 적용된다.</summary>
-    internal static void ApplyListPose(MpPose v)
-    {
-        if (liveAt.TryGetValue(v.Key, out float t) && Time.unscaledTime - t < MpLobby.PoseSettleSeconds * 0.5f) return;
-        ApplyPose(v);
     }
 
     internal static void ApplyPose(MpPose v)

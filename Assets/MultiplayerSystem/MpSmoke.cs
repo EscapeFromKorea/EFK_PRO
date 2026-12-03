@@ -1167,6 +1167,7 @@ public class MpSmoke : MonoBehaviour
         else if (map == 1) yield return CheckKitchenMp(L, slot);
         else if (map == 2) yield return CheckToyWorldMp(L, slot);
         else if (map == 3 && args.Contains("-rejoin")) yield return CheckLabRejoinMp(slot);
+        else if (map == 3 && args.Contains("-isospread")) yield return CheckIsolationSpreadMp(L, slot, host);
         else if (map == 3) { yield return CheckHazardsMp(slot, host); yield return CheckScaleResetMp(L, slot, host, map); yield return CheckLabPuzzlesMp(L, slot, host); }
         else if (args.Contains("-rejointeam")) { yield return CheckRejoinTeamCheckpoint(slot); }
         else if (args.Contains("-rejoin")) { yield return CheckRejoinCheckpoint(slot); }
@@ -1181,6 +1182,81 @@ public class MpSmoke : MonoBehaviour
         yield return WaitMap(0);
         yield return CheckPlayable(0);
         FlushErrors("멀티 뒤 싱글");
+    }
+
+    // PR150 검토 2·4번: 방 안에서 준비 → R로 나가면 취소되고 다시 시작 가능, 셋이 동시에 S2 바깥 안전점으로 복귀해도 안 겹침,
+    // 안쪽 사람이 게임을 강제 종료해도 취소. 슬롯 2는 마지막에 스스로 죽는다.
+    IEnumerator CheckIsolationSpreadMp(MpLobby L, int slot, bool host)
+    {
+        var me = NetProtoRunner.LocalPlayer;
+        var mover = me.GetComponent<PlayerMover>();
+        var iso = FindFirstObjectByType<Lab_IsolationFlow>().controller;
+        var rc = FindFirstObjectByType<RespawnController>();
+        SectionSafePoint Safe(string id) => FindObjectsByType<SectionSafePoint>(FindObjectsSortMode.None).First(p => p.sectionId == id);
+        Vector3 inside = Safe("S2_InsideSafe").transform.position + Vector3.up * 0.5f;
+        var outside = Safe("S2_OutsideSafe");
+        float MinGap()
+        {
+            var b = FindObjectsByType<NetProtoPlayer>(FindObjectsSortMode.None).Select(p => p.transform.position).ToArray();
+            float g = float.MaxValue;
+            for (int i = 0; i < b.Length; i++) for (int j = i + 1; j < b.Length; j++) { var d = b[i] - b[j]; d.y = 0; g = Mathf.Min(g, d.magnitude); }
+            return g;
+        }
+
+        // 1) 방 안에서 준비 시작 → R
+        if (host)
+        {
+            QaCommandConsole.TeleportPlayer(mover, inside);
+            yield return new WaitForSecondsRealtime(1.5f);
+            Check(iso.RequestCapture(me.gameObject), "격리 준비 시작(방 안)");
+            yield return new WaitForSecondsRealtime(1f);
+            Check(iso.Current == IsolationRescueController.State.Preparing, $"방 안에 있으면 준비 유지 ({iso.Current})");
+            rc.RespawnPlayer(me.gameObject);
+            yield return Until(() => iso.Current == IsolationRescueController.State.Idle, 6f);
+            Check(iso.Current == IsolationRescueController.State.Idle, $"방 안에서 R → 준비 취소 ({iso.Current})");
+        }
+        yield return Barrier("iso-r", slot);
+        yield return Until(() => iso.Current == IsolationRescueController.State.Idle, 5f);
+        Check(iso.Current == IsolationRescueController.State.Idle, $"R 취소가 이 화면에도 반영 ({iso.Current})");
+        if (host)
+        {
+            yield return new WaitForSecondsRealtime(4f); // 복귀 연출이 끝나야 다시 옮길 수 있다
+            QaCommandConsole.TeleportPlayer(mover, inside);
+            yield return new WaitForSecondsRealtime(1.5f);
+            Check(iso.RequestCapture(me.gameObject), "취소 뒤 다시 격리 준비 시작");
+            QaCommandConsole.TeleportPlayer(mover, outside.transform.position + Vector3.back * 4f);
+            yield return Until(() => iso.Current == IsolationRescueController.State.Idle, 5f);
+            Check(iso.Current == IsolationRescueController.State.Idle, $"두 번째 준비도 방을 나가면 취소 ({iso.Current})");
+        }
+
+        // 2) 셋이 같은 순간 보조 지점 없는 안전점으로 복귀
+        yield return Barrier("spread", slot);
+        yield return new WaitForSecondsRealtime(1f);
+        rc.RespawnPlayer(me.gameObject, outside);
+        yield return new WaitForSecondsRealtime(4f);
+        yield return Barrier("spread-done", slot);
+        yield return new WaitForSecondsRealtime(1f);
+        float gap = MinGap();
+        Debug.Log($"[Smoke] INFO 동시 복귀 위치 {me.position:F2}");
+        Check(gap > 1f, $"S2 바깥 안전점 동시 복귀에 안 겹침 (최소 간격 {gap:F2}m)");
+
+        // 3) 안쪽 사람(슬롯 2)이 준비 중에 강제 종료
+        yield return Barrier("iso-crash", slot);
+        if (slot == 2)
+        {
+            QaCommandConsole.TeleportPlayer(mover, inside);
+            yield return new WaitForSecondsRealtime(4f);
+            System.Diagnostics.Process.GetCurrentProcess().Kill();
+        }
+        if (host)
+        {
+            yield return new WaitForSecondsRealtime(2f);
+            var body = FindObjectsByType<NetProtoPlayer>(FindObjectsSortMode.None).First(p => p.OwnerClientId == L.Owners[2]);
+            Check(iso.RequestCapture(body.gameObject), "슬롯 2를 안쪽으로 격리 준비 시작");
+        }
+        yield return Until(() => iso.Current == IsolationRescueController.State.Preparing, 5f);
+        yield return Until(() => iso.Current == IsolationRescueController.State.Idle, 60f);
+        Check(iso.Current == IsolationRescueController.State.Idle, $"안쪽 사람 강제 종료 → 준비 취소 ({iso.Current})");
     }
 
     // 메뉴 화면을 차례로 띄워 IMGUI 오류를 잡고 스크린샷을 남긴다(버튼 클릭 자체는 사람이 확인)

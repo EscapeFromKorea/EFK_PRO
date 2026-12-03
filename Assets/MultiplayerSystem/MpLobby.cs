@@ -48,18 +48,19 @@ public class MpLobby : NetworkBehaviour
     // 목록(PoseVals)은 처음·멈춘 뒤·움직이는 중 가끔만 고쳐 마지막 자세와 늦은 합류를 보장한다.
     public const float PoseSettleSeconds = 0.5f;
     const float PoseRefreshSeconds = 2f;
-    const int PoseBatch = 30; // 32바이트 × 30 = 조각나지 않는 크기
+    const int PoseBatch = 26; // 36바이트 × 26 = 936 — 조각나지 않는 크기(이전 32×30=960 이하로 유지)
     class LivePose { public MpPose Value; public float ChangedAt, ListedAt; public bool Send, Unlisted; }
     readonly System.Collections.Generic.Dictionary<uint, LivePose> live = new System.Collections.Generic.Dictionary<uint, LivePose>();
     readonly System.Collections.Generic.List<MpPose> outgoing = new System.Collections.Generic.List<MpPose>();
-    uint poseSeq, lastPoseSeq;
+    uint poseSeq; // 서버: 묶음마다 오른다. 라운드가 바뀌어도 되돌리지 않는다(참가자의 appliedSeq가 옛 라운드 값을 들고 있다)
+    readonly System.Collections.Generic.Dictionary<uint, uint> appliedSeq = new System.Collections.Generic.Dictionary<uint, uint>(); // 참가자: 물체별 마지막 적용 순번
     public NetworkList<MpPose> PoseVals = new NetworkList<MpPose>();
     readonly System.Collections.Generic.Dictionary<uint, int> poseIdx = new System.Collections.Generic.Dictionary<uint, int>();
 
     public void ServerSetPose(uint id, Vector3 p, Quaternion r)
     {
         if (!IsServer) return;
-        var v = new MpPose { Key = id, P = p, R = r };
+        var v = new MpPose { Key = id, P = p, R = r, Seq = poseSeq };
         if (!live.TryGetValue(id, out var l))
         {
             poseIdx[id] = PoseVals.Count;
@@ -78,9 +79,10 @@ public class MpLobby : NetworkBehaviour
         if (!IsSpawned || !IsServer) return;
         float now = Time.unscaledTime;
         outgoing.Clear();
+        uint seq = poseSeq + 1; // 이번 프레임에 보낼 묶음 번호. 목록에 쓰는 값도 이 번호를 달고 가 늦게 온 옛 비신뢰 값에 덮이지 않는다
         foreach (var l in live.Values)
         {
-            if (l.Send) { l.Send = false; outgoing.Add(l.Value); }
+            if (l.Send) { l.Send = false; l.Value.Seq = seq; outgoing.Add(l.Value); }
             if (l.Unlisted && (now - l.ChangedAt >= PoseSettleSeconds || now - l.ListedAt >= PoseRefreshSeconds))
             {
                 l.Unlisted = false;
@@ -89,17 +91,21 @@ public class MpLobby : NetworkBehaviour
             }
         }
         if (outgoing.Count == 0) return;
-        poseSeq++;
+        poseSeq = seq;
         for (int i = 0; i < outgoing.Count; i += PoseBatch)
-            PosesRpc(poseSeq, outgoing.GetRange(i, Mathf.Min(PoseBatch, outgoing.Count - i)).ToArray());
+            PosesRpc(outgoing.GetRange(i, Mathf.Min(PoseBatch, outgoing.Count - i)).ToArray());
     }
 
     [Rpc(SendTo.NotServer, InvokePermission = RpcInvokePermission.Server, Delivery = RpcDelivery.Unreliable)]
-    void PosesRpc(uint seq, MpPose[] poses)
+    void PosesRpc(MpPose[] poses) { foreach (var v in poses) ApplyPoseInOrder(v); }
+
+    /// <summary>참가자: 비신뢰 묶음과 목록 어느 쪽으로 왔든, 이 물체에 이미 적용한 것보다 옛 순번이면 버린다.
+    /// 마지막 비신뢰 값을 잃고 그 앞 값이 늦게 와도, 멈춘 뒤 목록 값(더 큰 순번)이 반드시 이긴다.</summary>
+    void ApplyPoseInOrder(MpPose v)
     {
-        if (seq < lastPoseSeq) return; // 늦게 도착한 옛 묶음
-        lastPoseSeq = seq;
-        foreach (var v in poses) MpSync.ApplyLivePose(v);
+        if (appliedSeq.TryGetValue(v.Key, out uint last) && v.Seq < last) return;
+        appliedSeq[v.Key] = v.Seq;
+        MpSync.ApplyPose(v);
     }
 
     public void ServerSyncClear() { if (!IsServer) return; SyncVals.Clear(); syncIdx.Clear(); PoseVals.Clear(); poseIdx.Clear(); live.Clear(); }
@@ -167,7 +173,7 @@ public class MpLobby : NetworkBehaviour
         DontDestroyOnLoad(gameObject); // 맵 씬을 로드하면 홈 씬이 언로드되는데, 로비가 같이 파괴되면 시작 알림(LoadedRpc)이 호스트에 못 간다
         if (IsServer) for (int i = 0; i < 3; i++) { Owners.Add(Empty); Ready.Add(false); }
         Round.OnValueChanged += (_, now) => { if (now > 0) MpGame.Begin(this); };
-        PoseVals.OnListChanged += e => { if (!IsServer && (e.Type == NetworkListEvent<MpPose>.EventType.Add || e.Type == NetworkListEvent<MpPose>.EventType.Value || e.Type == NetworkListEvent<MpPose>.EventType.Insert)) { MpSync.ApplyListPose(e.Value); } };
+        PoseVals.OnListChanged += e => { if (!IsServer && (e.Type == NetworkListEvent<MpPose>.EventType.Add || e.Type == NetworkListEvent<MpPose>.EventType.Value || e.Type == NetworkListEvent<MpPose>.EventType.Insert)) { ApplyPoseInOrder(e.Value); } };
         SyncVals.OnListChanged += e => { if (!IsServer && (e.Type == NetworkListEvent<MpVal>.EventType.Add || e.Type == NetworkListEvent<MpVal>.EventType.Value || e.Type == NetworkListEvent<MpVal>.EventType.Insert)) { MpSync.Apply(e.Value); } };
         if (!IsServer && Round.Value > 0) MpGame.Begin(this, lateJoin: true); // 이미 시작된 판에 들어옴(재접속)
     }

@@ -525,7 +525,9 @@ public class RespawnController : MonoBehaviour, IMpEventSink
                                  "(다음 피격/재시도에서 다시 시도된다).", destination);
                 return false;
             }
-            sectionPoint = point;
+            // 보조 지점이 없는 안전점(맵4 S2 안팎 등)은 슬롯마다 다른 지점을 고를 수가 없다 — 체크포인트처럼 옆으로 비킨다
+            sectionPoint = destination.backupPoints == null || destination.backupPoints.Length == 0
+                ? Spread(mover, point + Vector3.up * 1.5f, point, point) : point;
         }
 
         // 좌석형 기믹(레일카)은 여기서 스스로 내려놓는다 — 그 뒤엔 IsHeld가 false라 정상 진행한다.
@@ -606,8 +608,8 @@ public class RespawnController : MonoBehaviour, IMpEventSink
         float carriedFall = useFade ? 0f : Mathf.Min(Mathf.Max(0f, -rb.linearVelocity.y), maxCarriedFallSpeed);
 
         yield return TeleportRoutine(mover, rb,
-            useFade ? FadeSpawnPosition(mover, sectionFadePoint ?? Spread(mover, groundPoint + Vector3.up * 1.5f, groundPoint))
-                    : Spread(mover, DropPosition, DropPosition), carriedFall);
+            useFade ? FadeSpawnPosition(mover, sectionFadePoint ?? Spread(mover, groundPoint + Vector3.up * 1.5f, groundPoint, groundPoint))
+                    : Spread(mover, DropPosition, DropPosition, groundPoint), carriedFall);
 
         if (mover == null || rb == null)
         {
@@ -698,28 +700,38 @@ public class RespawnController : MonoBehaviour, IMpEventSink
 
     /// <summary>[멀티] 세 사람이 같은 순간 같은 체크포인트로 돌아오면 겹친다(각자 자기 PC에서 실행해 서로의 자리를
     /// 모른다) — 슬롯마다 옆으로 1.5씩 비킨다. 그 자리에 바닥이 없거나 벽이 막으면 원래 지점을 쓴다.
-    /// 오프라인은 항상 원래 지점이다. probe = 아래로 훑을 시작 높이, point = 비킬 좌표.</summary>
-    private Vector3 Spread(PlayerMover mover, Vector3 probe, Vector3 point)
+    /// 오프라인은 항상 원래 지점이다. probe = 아래로 훑을 시작 높이, point = 비킬 좌표.
+    /// ground = 그 복귀 지점의 기준 좌표(체크포인트 바닥 또는 구간 안전점). 비킨 자리 바닥이 원래 자리 바닥과 0.3 이내여야 비킨다.</summary>
+    private Vector3 Spread(PlayerMover mover, Vector3 probe, Vector3 point, Vector3 ground)
     {
         int slot = MpSync.Active ? MpSync.SlotOf(mover) : -1;
         if (slot < 0 || slot == 1) return point;
         Vector3 offset = Vector3.right * ((slot - 1) * 1.5f);
-        Vector3 chest = groundPoint + Vector3.up * 0.6f;
+        Vector3 chest = ground + Vector3.up * 0.6f;
         if (Physics.Linecast(chest, chest + offset, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)) return point;
 
+        float reach = probe.y - ground.y + 2f;
+        return FloorBelow(probe, reach, out float baseY) && FloorBelow(probe + offset, reach, out float floorY) &&
+               Mathf.Abs(floorY - baseY) < 0.3f ? point + offset : point;
+    }
+
+    /// <summary>probe에서 아래로 훑어 가장 가까운 바닥 높이. 시작부터 벽 속이거나 바닥이 없으면 false.</summary>
+    private static bool FloorBelow(Vector3 probe, float reach, out float floorY)
+    {
         bool found = false;
-        float nearest = float.PositiveInfinity, floorY = 0f;
-        foreach (RaycastHit hit in Physics.SphereCastAll(probe + offset, 0.45f, Vector3.down,
-                     probe.y - groundPoint.y + 1f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+        float nearest = float.PositiveInfinity;
+        floorY = 0f;
+        foreach (RaycastHit hit in Physics.SphereCastAll(probe, 0.45f, Vector3.down, reach,
+                     Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
         {
             if (hit.collider.GetComponentInParent<PlayerMover>() != null) continue;
-            if (hit.distance <= 0f) return point; // 시작부터 벽 속
+            if (hit.distance <= 0f) return false;
             if (hit.distance >= nearest) continue;
             nearest = hit.distance;
             floorY = hit.point.y;
             found = true;
         }
-        return found && Mathf.Abs(floorY - groundPoint.y) < 0.3f ? point + offset : point;
+        return found;
     }
 
     /// <summary>낙하 리스폰 시작 지점 — 체크포인트 구역 상단 + dropExtraHeight. 저장 시점에 더해
