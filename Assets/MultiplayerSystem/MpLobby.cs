@@ -145,9 +145,11 @@ public class MpLobby : NetworkBehaviour
     public void QaCommandRpc(string command, int round, RpcParams rpcParams = default)
     {
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
-        if (Round.Value != round || command == null || command.Length > 150) return;
         ulong sender = rpcParams.Receive.SenderClientId;
-        QaReplyRpc(QaCommandConsole.ExecuteFor(command, sender), RpcTarget.Single(sender, RpcTargetUse.Temp));
+        string reply = command == null || command.Length > 150 ? "명령이 너무 깁니다."
+            : Round.Value != round ? "판이 바뀌어 실행하지 않았습니다. 다시 입력해 주세요."
+            : QaCommandConsole.ExecuteFor(command, sender);
+        QaReplyRpc(reply, RpcTarget.Single(sender, RpcTargetUse.Temp));
 #endif
     }
 

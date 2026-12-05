@@ -176,12 +176,14 @@ public class MpClearPanel : MonoBehaviour
         bool host = MpNet.I.NM.IsHost;
         bool hasNext = lobby.Map.Value + 1 < MpLobby.MapScenes.Length;
         float w = Mathf.Min(500, Screen.width - 40);
-        GUILayout.BeginArea(new Rect((Screen.width - w) / 2, (Screen.height - 240) / 2, w, 240), GUI.skin.box);
+        GUILayout.BeginArea(new Rect((Screen.width - w) / 2, (Screen.height - 300) / 2, w, 300), GUI.skin.box);
         GUILayout.FlexibleSpace();
         GUILayout.Label("STAGE CLEAR", new GUIStyle(GUI.skin.label) { fontSize = 30, alignment = TextAnchor.MiddleCenter }, GUILayout.Height(55));
         if (GUILayout.Button(host ? "Home (방 해산)" : "Home (나가기)", GUILayout.Height(48))) _ = MpNet.I.Leave(null);
         GUI.enabled = host && hasNext;
         if (GUILayout.Button(!hasNext ? "Last Stage Clear" : host ? "Next Stage" : "Next Stage (방장만)", GUILayout.Height(48))) lobby.NextStageRpc();
+        GUI.enabled = host; // ESC 메뉴와 같은 "대기 화면으로 돌아가기"(마지막 맵을 깬 뒤 같은 방으로 다시 고르기)
+        if (GUILayout.Button(host ? "대기 화면으로" : "대기 화면으로 (방장만)", GUILayout.Height(48))) lobby.ReturnToLobbyRpc();
         GUI.enabled = true;
         GUILayout.FlexibleSpace();
         GUILayout.EndArea();

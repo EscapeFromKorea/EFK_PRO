@@ -106,21 +106,22 @@ public class PlayerEnergyReceiver : MonoBehaviour
     // 포탈을 다시 놓을 수 있었다(2026-12-03 플레이테스트). 이미 설치된 포탈은 그대로 남긴다(2026-12-05 결정).
     // 섹터가 없는 씬(SampleScene 등)에서는 아무것도 하지 않는다.
     private static SectorController portalZone;
-    private static bool portalZoneResolved;
+    private static int portalZoneScene = -1; // 구역을 찾아 본 활성 씬(handle). 씬이 바뀔 때만 다시 찾는다 — 섹터 없는 씬에서 매 프레임 검색하지 않게
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-    private static void ResetZone() { portalZone = null; portalZoneResolved = false; }
+    private static void ResetZone() { portalZone = null; portalZoneScene = -1; }
 
     private void RevokeOutsidePortalZone()
     {
         if (InstalledColor == null) return;
-        if (!portalZoneResolved || portalZone == null)
+        int scene = UnityEngine.SceneManagement.SceneManager.GetActiveScene().handle;
+        if (portalZoneScene != scene || (portalZone == null && !ReferenceEquals(portalZone, null)))
         {
             EnergyBall ball = Object.FindFirstObjectByType<EnergyBall>();
             portalZone = ball != null ? ball.GetComponentInParent<SectorController>() : null;
-            portalZoneResolved = portalZone != null;
-            if (portalZone == null) return;
+            portalZoneScene = scene;
         }
+        if (portalZone == null) return;
         if (InsideSector(portalZone, transform.position)) return;
         InstalledColor = null;
         if (aiming) StopAiming();

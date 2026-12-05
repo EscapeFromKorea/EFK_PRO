@@ -24,8 +24,10 @@ public class LeverSymbolIcon : MonoBehaviour
     {
         float top = transform.position.y;
         foreach (Renderer r in GetComponentsInChildren<Renderer>()) top = Mathf.Max(top, r.bounds.max.y);
-        icon = new GameObject("LeverSymbolIcon").transform;
-        icon.SetParent(transform, true);
+        // 레버(lever_pivot)는 축마다 배율이 달라(맵4 S2: 0.22/0.11/0.23) 자식으로 붙이면 기호가 찌그러지고 회전 때 비틀린다 —
+        // 부모 없이 레버와 같은 씬에 둔다(씬이 내려가면 같이 사라진다).
+        icon = new GameObject("LeverSymbolIcon_" + number).transform;
+        UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(icon.gameObject, gameObject.scene);
         icon.position = new Vector3(transform.position.x, top + Lift, transform.position.z);
 
         switch (symbol)
@@ -92,6 +94,8 @@ public class LeverSymbolIcon : MonoBehaviour
 
     static Material mat;
     static Material SharedMaterial() => mat != null ? mat : (mat = new Material(Shader.Find("Sprites/Default")));
+
+    void OnDestroy() { if (icon != null) Destroy(icon.gameObject); }
 
     // 어느 방향에서 봐도 읽히게 카메라를 향한다.
     void LateUpdate()

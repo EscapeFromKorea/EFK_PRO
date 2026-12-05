@@ -114,11 +114,36 @@ public class MpSmoke : MonoBehaviour
         t.GetMethod("Open", flags).Invoke(pause, null);
         Check(Time.timeScale == 0f && InputGate.Blocked, n + " ESC 일시정지 시간 정지");
         Check(PauseMenuController.OnLeaveToMain != null, n + " 메인화면으로 나가기 활성");
+        Check(PauseMenuController.OnReturnToLobby == null, n + " 싱글엔 대기 화면 버튼 없음");
         t.GetMethod("Close", flags).Invoke(pause, null);
         Check(Time.timeScale == 1f && !InputGate.Blocked, n + " ESC 해제 후 복원");
         yield return null;
         if (i != 1 && ctl.Length == 1) yield return CheckStartCheckpoint(n, i, ctl[0], startZone);
         if (ctl.Length == 1) yield return CheckScaleReset(n, ctl[0]);
+        if (ctl.Length == 1) yield return CheckThreadSingle(n, i);
+    }
+
+    // 싱글: 실 컨트롤러가 있는 맵(1·3, 2026-12-05부터 4도)에서 조작 도형이 고리에 매달렸다가 풀리면 조작이 돌아온다
+    IEnumerator CheckThreadSingle(string n, int i)
+    {
+        var ctl = FindFirstObjectByType<DreamThreadController>();
+        if (i == 3) Check(ctl != null && FindFirstObjectByType<ThreadPinPlacer>() != null, "맵4 싱글 실·핀 기믹 존재");
+        if (ctl == null) yield break;
+        var m = Movers.FirstOrDefault(x => x.IsControlled);
+        if (m == null) yield break;
+        var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        var t = typeof(DreamThreadController);
+        var ring = new GameObject("Smoke_ThreadRing").AddComponent<ThreadAnchor>();
+        ring.connectRange = 0f;
+        ring.transform.position = m.transform.position + Vector3.up * 2.5f;
+        t.GetMethod("BeginHang", flags).Invoke(ctl, new object[] { m, m.GetComponent<Rigidbody>(), ring });
+        yield return new WaitForSecondsRealtime(0.5f);
+        Check(m.ExternallyDriven && t.GetField("state", flags).GetValue(ctl).ToString() == "Hanging", n + " 실 매달리기");
+        t.GetMethod("Release", flags).Invoke(ctl, new object[] { false });
+        Destroy(ring.gameObject);
+        yield return new WaitForSecondsRealtime(0.5f);
+        Check(!m.ExternallyDriven, n + " 실 풀면 조작 복귀");
+        yield return new WaitForSecondsRealtime(1f);
     }
 
     // 시작 직후 체크포인트가 있는지, 있으면 다음 체크포인트 전에 떨어져도 거기로 돌아오는지 본다
@@ -1280,7 +1305,8 @@ public class MpSmoke : MonoBehaviour
             var bridges = FindObjectsByType<ThreadBridge>(FindObjectsSortMode.None);
             Check(bridges.Length > 0 && bridges.All(b => !b.allowPinBranches), $"맵4 줄다리 핀 가지 차단 ({bridges.Count(b => !b.allowPinBranches)}/{bridges.Length})");
             var levers = FindObjectsByType<SequenceLever>(FindObjectsSortMode.None);
-            Check(levers.Length == 3 && levers.All(l => l.GetComponentsInChildren<LineRenderer>().Length >= 1), $"맵4 S2 레버 기호 표시 ({levers.Count(l => l.GetComponent<LeverSymbolIcon>() != null)}/{levers.Length})");
+            var icons = FindObjectsByType<Transform>(FindObjectsSortMode.None).Where(t => t.name.StartsWith("LeverSymbolIcon_") && t.parent == null).ToArray();
+            Check(levers.Length == 3 && icons.Length == 3 && icons.All(t => t.GetComponentsInChildren<LineRenderer>().Length >= 1 && (t.lossyScale - Vector3.one).sqrMagnitude < 1e-4f), $"맵4 S2 레버 기호 표시·배율 1 (기호 {icons.Length}/레버 {levers.Length})");
         }
         var pause = FindFirstObjectByType<PauseMenuController>();
         var t = typeof(PauseMenuController); var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
