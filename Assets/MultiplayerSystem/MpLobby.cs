@@ -140,6 +140,25 @@ public class MpLobby : NetworkBehaviour
 #endif
     }
 
+    // 참가자 PC → 서버: QA 콘솔 명령. 서버가 보낸 사람의 몸을 기준으로 실행하고 결과 문구를 그 사람에게만 돌려준다(2026-12-05).
+    [Rpc(SendTo.Server)]
+    public void QaCommandRpc(string command, int round, RpcParams rpcParams = default)
+    {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        if (Round.Value != round || command == null || command.Length > 150) return;
+        ulong sender = rpcParams.Receive.SenderClientId;
+        QaReplyRpc(QaCommandConsole.ExecuteFor(command, sender), RpcTarget.Single(sender, RpcTargetUse.Temp));
+#endif
+    }
+
+    [Rpc(SendTo.SpecifiedInParams, InvokePermission = RpcInvokePermission.Server)]
+    public void QaReplyRpc(string reply, RpcParams rpcParams = default)
+    {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        QaCommandConsole.ShowReply(reply);
+#endif
+    }
+
     // 서버 → 참가자 PC: 단말 안내 문구 등
     [Rpc(SendTo.NotServer, InvokePermission = RpcInvokePermission.Server)]
     public void TextRpc(uint id, string text) => MpSync.ApplyText(id, text);

@@ -630,6 +630,27 @@ public class MpSmoke : MonoBehaviour
         Check(L.Cleared.Value, "맵2 한 명 도착으로 전원 클리어");
     }
 
+    // 멀티: 참가자(슬롯 1)가 QA 콘솔 명령을 실행하면 방장 PC가 실행하고 결과가 전원에게 적용된다(2026-12-05 결정).
+    IEnumerator CheckQaParticipantMp(int slot)
+    {
+        var console = FindFirstObjectByType<QaCommandConsole>();
+        if (console == null) { Debug.Log("[Smoke] SKIP QA 콘솔 없음"); yield break; }
+        if (MpLobby.I.Cleared.Value) { Debug.Log("[Smoke] SKIP QA 참가자 명령 — 이미 클리어된 맵"); yield break; }
+        var msg = typeof(QaCommandConsole).GetField("message", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+        if (slot == 1)
+        {
+            string first = console.ExecuteCommand("speed 7.5 all");
+            Check(first.Contains("방장"), $"참가자 QA 명령 전송 ({first})");
+            msg.SetValue(console, first);
+            yield return Until(() => ((string)msg.GetValue(console)).Contains("설정했습니다"), 8f);
+            Check(((string)msg.GetValue(console)).Contains("설정했습니다"), $"참가자 QA 명령 결과 회신 ({msg.GetValue(console)})");
+        }
+        var me = NetProtoRunner.LocalPlayer.GetComponent<PlayerMover>();
+        yield return Until(() => Mathf.Approximately(me.moveSpeed, 7.5f), 10f);
+        Check(Mathf.Approximately(me.moveSpeed, 7.5f), $"참가자 QA 명령이 내 도형에 적용 ({me.moveSpeed:F1})");
+        yield return new WaitForSecondsRealtime(2f);
+    }
+
     // 멀티: 움직이는 고리(레일카·네모 닻·움직이는 벽의 핀)에 매달리면 다른 PC의 실도 고리를 따라간다(2026-12-05 수정).
     // 실 컨트롤러가 있는 모든 맵에서 돈다. 슬롯 0이 임시 고리에 매달려 고리를 3m 옮기고, 다른 PC가 받은 고리 위치를 본다.
     IEnumerator CheckThreadAnchorMp(int slot)
@@ -1236,7 +1257,7 @@ public class MpSmoke : MonoBehaviour
         else if (args.Contains("-rejointeam")) { yield return CheckRejoinTeamCheckpoint(slot); }
         else if (args.Contains("-rejoin")) { yield return CheckRejoinCheckpoint(slot); }
         else { yield return CheckScaleResetMp(L, slot, host, map); yield return CheckCoopPlatformMp(slot, host); }
-        if (!args.Contains("-crash") && !args.Contains("-rejoin") && !args.Contains("-rejointeam") && !args.Contains("-isospread")) yield return CheckThreadAnchorMp(slot);
+        if (!args.Contains("-crash") && !args.Contains("-rejoin") && !args.Contains("-rejointeam") && !args.Contains("-isospread")) { yield return CheckThreadAnchorMp(slot); yield return CheckQaParticipantMp(slot); }
         FlushErrors("멀티 맵" + (map + 1));
         yield return new WaitForSecondsRealtime(host ? 8f : 2f);
         var leave = mp.Leave(null);
