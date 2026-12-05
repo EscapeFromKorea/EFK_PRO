@@ -1205,6 +1205,8 @@ public class MpSmoke : MonoBehaviour
             Check(FindFirstObjectByType<DreamThreadController>() != null && FindFirstObjectByType<ThreadPinPlacer>() != null, "맵4 실·핀 기믹 존재");
             var bridges = FindObjectsByType<ThreadBridge>(FindObjectsSortMode.None);
             Check(bridges.Length > 0 && bridges.All(b => !b.allowPinBranches), $"맵4 줄다리 핀 가지 차단 ({bridges.Count(b => !b.allowPinBranches)}/{bridges.Length})");
+            var levers = FindObjectsByType<SequenceLever>(FindObjectsSortMode.None);
+            Check(levers.Length == 3 && levers.All(l => l.GetComponentsInChildren<LineRenderer>().Length >= 1), $"맵4 S2 레버 기호 표시 ({levers.Count(l => l.GetComponent<LeverSymbolIcon>() != null)}/{levers.Length})");
         }
         var pause = FindFirstObjectByType<PauseMenuController>();
         var t = typeof(PauseMenuController); var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
