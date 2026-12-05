@@ -212,6 +212,16 @@ public class InteractionController : MonoBehaviour
         return null;
     }
 
+    private static string hintText;
+    private static int hintFrame = -10;
+
+    /// <summary>E·V 액션이 아닌 조작(예: 마우스 휠) 안내 한 줄. 보여 줄 동안 매 프레임 부른다 — 안 부르면 다음 프레임에 사라진다.</summary>
+    public static void ShowHint(string text)
+    {
+        hintText = text;
+        hintFrame = Time.frameCount;
+    }
+
     private void ShowToast(string text)
     {
         if (string.IsNullOrEmpty(text)) return;
@@ -259,6 +269,7 @@ public class InteractionController : MonoBehaviour
             if (ch.tapText != null) DrawLine(x, ref y, w, h, ch.tapText, ch.tapGray ? Color.gray : Color.white);
             if (ch.holdText != null) DrawLine(x, ref y, w, h, ch.holdText, Color.white);
         }
+        if (hintText != null && Time.frameCount - hintFrame <= 1) DrawLine(x, ref y, w, h, hintText, Color.white);
 
         foreach (Channel ch in channels)
         {

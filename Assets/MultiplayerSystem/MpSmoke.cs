@@ -114,11 +114,46 @@ public class MpSmoke : MonoBehaviour
         t.GetMethod("Open", flags).Invoke(pause, null);
         Check(Time.timeScale == 0f && InputGate.Blocked, n + " ESC 일시정지 시간 정지");
         Check(PauseMenuController.OnLeaveToMain != null, n + " 메인화면으로 나가기 활성");
+        Check(PauseMenuController.OnReturnToLobby == null, n + " 싱글엔 대기 화면 버튼 없음");
+        if (i == 0) Check(GameFont.Korean != null && GameFont.Korean.HasCharacter('가') && GameFont.Korean.HasCharacter('A'), "한글 글꼴(Pretendard) 로드·한글 글자 포함");
         t.GetMethod("Close", flags).Invoke(pause, null);
         Check(Time.timeScale == 1f && !InputGate.Blocked, n + " ESC 해제 후 복원");
         yield return null;
         if (i != 1 && ctl.Length == 1) yield return CheckStartCheckpoint(n, i, ctl[0], startZone);
         if (ctl.Length == 1) yield return CheckScaleReset(n, ctl[0]);
+        if (ctl.Length == 1) yield return CheckThreadSingle(n, i);
+        if (i == 3 && ctl.Length == 1)
+        {
+            // 싱글: 포탈 구역(S6) 밖에서 볼을 들고 있으면 곧바로 원래 자리로 돌아간다(2026-12-05). 시작 섹터 S1은 구역 밖이다
+            var ball = FindFirstObjectByType<EnergyBall>();
+            var r = ctl[0].GetComponent<PlayerEnergyReceiver>() ?? ctl[0].gameObject.AddComponent<PlayerEnergyReceiver>();
+            r.TryPickup(ball);
+            yield return new WaitForSecondsRealtime(0.3f);
+            Check(ball.State == EnergyBall.BallState.Ground && r.CarriedBall == null, "맵4 싱글 볼 든 채 구역 밖 → 원래 자리로");
+        }
+    }
+
+    // 싱글: 실 컨트롤러가 있는 맵(1·3, 2026-12-05부터 4도)에서 조작 도형이 고리에 매달렸다가 풀리면 조작이 돌아온다
+    IEnumerator CheckThreadSingle(string n, int i)
+    {
+        var ctl = FindFirstObjectByType<DreamThreadController>();
+        if (i == 3) Check(ctl != null && FindFirstObjectByType<ThreadPinPlacer>() != null, "맵4 싱글 실·핀 기믹 존재");
+        if (ctl == null) yield break;
+        var m = Movers.FirstOrDefault(x => x.IsControlled);
+        if (m == null) yield break;
+        var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        var t = typeof(DreamThreadController);
+        var ring = new GameObject("Smoke_ThreadRing").AddComponent<ThreadAnchor>();
+        ring.connectRange = 0f;
+        ring.transform.position = m.transform.position + Vector3.up * 2.5f;
+        t.GetMethod("BeginHang", flags).Invoke(ctl, new object[] { m, m.GetComponent<Rigidbody>(), ring });
+        yield return new WaitForSecondsRealtime(0.5f);
+        Check(m.ExternallyDriven && t.GetField("state", flags).GetValue(ctl).ToString() == "Hanging", n + " 실 매달리기");
+        t.GetMethod("Release", flags).Invoke(ctl, new object[] { false });
+        Destroy(ring.gameObject);
+        yield return new WaitForSecondsRealtime(0.5f);
+        Check(!m.ExternallyDriven, n + " 실 풀면 조작 복귀");
+        yield return new WaitForSecondsRealtime(1f);
     }
 
     // 시작 직후 체크포인트가 있는지, 있으면 다음 체크포인트 전에 떨어져도 거기로 돌아오는지 본다
@@ -241,12 +276,15 @@ public class MpSmoke : MonoBehaviour
         yield return Until(() => iso.Current == IsolationRescueController.State.Idle, 10f);
 
         // 에너지볼: 슬롯 2가 줍고 포탈을 설치한다
+        Vector3 beforeBall = me.position; // 볼 단계가 끝나면 원래 자리로 돌려 다음 단계 조건을 예전과 같게 둔다
         var ball = FirstByName<EnergyBall>();
         var surface = FirstByName<PortalSurface>();
         if (slot == 2)
         {
             var receiver = me.GetComponent<PlayerEnergyReceiver>();
             if (receiver == null) receiver = me.gameObject.AddComponent<PlayerEnergyReceiver>();
+            Put(me, ball.transform.position + Vector3.up * 1f); // 볼은 포탈 구역(S6) 안에서만 들고 있을 수 있다 — 밖에서 들면 곧바로 원래 자리로 돌아간다
+            yield return new WaitForSecondsRealtime(0.3f);
             receiver.TryPickup(ball);
         }
         yield return Until(() => ball.State == EnergyBall.BallState.Carried, 12f);
@@ -260,6 +298,46 @@ public class MpSmoke : MonoBehaviour
         System.Func<SpacePortal> portal = () => ball.color == EnergyColor.Orange ? SpacePortal.Orange : SpacePortal.Blue;
         yield return Until(() => portal() != null && portal().transform.parent == surface.transform, 12f);
         Check(portal() != null && portal().transform.parent == surface.transform, "맵4 포탈 설치 공유");
+        if (slot == 2)
+        {
+            // 포탈 구역(S6) 안에서는 설치 소유 색이 남고, 밖으로 나가면 회수된다. 설치된 포탈은 그대로(2026-12-05 결정).
+            var receiver = me.GetComponent<PlayerEnergyReceiver>();
+            var installed = typeof(PlayerEnergyReceiver).GetProperty("InstalledColor");
+            Vector3 home = me.position;
+            Put(me, ball.transform.position + Vector3.up * 1f);
+            installed.SetValue(receiver, (EnergyColor?)ball.color);
+            yield return new WaitForSecondsRealtime(0.3f);
+            Check(receiver.InstalledColor != null, "맵4 포탈 구역 안에선 포탈 능력 유지");
+            FindFirstObjectByType<Map4Director>().TryGetSector(1, out var s1);
+            Put(me, s1.spawnSlots[2].position + Vector3.up * 0.5f);
+            yield return new WaitForSecondsRealtime(0.3f);
+            Put(me, home);
+            Check(receiver.InstalledColor == null && portal() != null, "맵4 포탈 구역 밖으로 나가면 능력 회수·포탈은 남음");
+        }
+        // 볼을 든 채 구역 밖으로 나가면 볼이 원래 자리로 돌아간다(2026-12-05 요청). 설치 후 재생성(5초)을 기다린 뒤 슬롯 2가 다시 든다
+        yield return Until(() => ball.State == EnergyBall.BallState.Ground, 10f);
+        Vector3 ballHome = ball.transform.position;
+        if (slot == 2)
+        {
+            Put(me, ball.transform.position + Vector3.up * 1f);
+            yield return new WaitForSecondsRealtime(0.3f);
+            me.GetComponent<PlayerEnergyReceiver>().TryPickup(ball);
+        }
+        yield return Until(() => ball.State == EnergyBall.BallState.Carried, 10f);
+        Check(ball.State == EnergyBall.BallState.Carried, "맵4 볼 다시 들기 공유");
+        if (slot == 2)
+        {
+            Vector3 home2 = me.position;
+            FindFirstObjectByType<Map4Director>().TryGetSector(1, out var s1b);
+            Put(me, s1b.spawnSlots[2].position + Vector3.up * 0.5f);
+            yield return Until(() => ball.State == EnergyBall.BallState.Ground, 5f);
+            Check(me.GetComponent<PlayerEnergyReceiver>().CarriedBall == null, "맵4 볼 든 채 구역 밖 → 내 손에서 회수");
+            Put(me, home2);
+        }
+        yield return Until(() => ball.State == EnergyBall.BallState.Ground, 8f);
+        Check(ball.State == EnergyBall.BallState.Ground && (ball.transform.position - ballHome).sqrMagnitude < 1f, "맵4 볼 든 채 구역 밖 → 원래 자리로 (전원)");
+        if (slot == 2) Put(me, beforeBall);
+        yield return Barrier("ball-return", slot);
         yield return Barrier("portal", slot);
 
         // 혼합대: 슬롯 1이 역할을 맡고 서버의 조합식대로 넣는다(조합식이 다르면 완성되지 않는다)
@@ -466,6 +544,12 @@ public class MpSmoke : MonoBehaviour
         float cartY = cart.transform.position.y;
         if (slot == 0)
         {
+            // 붙지 않고 조금 떨어져 있으면 탑승이 안 떠야 한다(같은 E의 실 연결에 자리를 내준다, 2026-12-05 결정).
+            Put(me, rider.transform.position + rider.transform.right * 2.2f + Vector3.up * 0.6f);
+            yield return new WaitForSecondsRealtime(0.5f);
+            typeof(RailCartRider).GetMethod("TryBoard", flags).Invoke(rider, null);
+            yield return new WaitForSecondsRealtime(0.5f);
+            Check((float)occupant.GetValue(rider) <= 0f, "맵3 레일카 조금 떨어지면 탑승 안 됨");
             Put(me, rider.transform.position + rider.transform.right * 1.5f + Vector3.up * 0.6f);
             yield return new WaitForSecondsRealtime(0.5f);
             typeof(RailCartRider).GetMethod("TryBoard", flags).Invoke(rider, null);
@@ -608,6 +692,61 @@ public class MpSmoke : MonoBehaviour
         Check(L.Cleared.Value, "맵2 한 명 도착으로 전원 클리어");
     }
 
+    // 멀티: 참가자(슬롯 1)가 QA 콘솔 명령을 실행하면 방장 PC가 실행하고 결과가 전원에게 적용된다(2026-12-05 결정).
+    IEnumerator CheckQaParticipantMp(int slot)
+    {
+        var console = FindFirstObjectByType<QaCommandConsole>();
+        if (console == null) { Debug.Log("[Smoke] SKIP QA 콘솔 없음"); yield break; }
+        if (MpLobby.I.Cleared.Value) { Debug.Log("[Smoke] SKIP QA 참가자 명령 — 이미 클리어된 맵"); yield break; }
+        var msg = typeof(QaCommandConsole).GetField("message", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+        if (slot == 1)
+        {
+            string first = console.ExecuteCommand("speed 7.5 all");
+            Check(first.Contains("방장"), $"참가자 QA 명령 전송 ({first})");
+            msg.SetValue(console, first);
+            yield return Until(() => ((string)msg.GetValue(console)).Contains("설정했습니다"), 8f);
+            Check(((string)msg.GetValue(console)).Contains("설정했습니다"), $"참가자 QA 명령 결과 회신 ({msg.GetValue(console)})");
+        }
+        var me = NetProtoRunner.LocalPlayer.GetComponent<PlayerMover>();
+        yield return Until(() => Mathf.Approximately(me.moveSpeed, 7.5f), 10f);
+        Check(Mathf.Approximately(me.moveSpeed, 7.5f), $"참가자 QA 명령이 내 도형에 적용 ({me.moveSpeed:F1})");
+        yield return new WaitForSecondsRealtime(2f);
+    }
+
+    // 멀티: 움직이는 고리(레일카·네모 닻·움직이는 벽의 핀)에 매달리면 다른 PC의 실도 고리를 따라간다(2026-12-05 수정).
+    // 실 컨트롤러가 있는 모든 맵에서 돈다. 슬롯 0이 임시 고리에 매달려 고리를 3m 옮기고, 다른 PC가 받은 고리 위치를 본다.
+    IEnumerator CheckThreadAnchorMp(int slot)
+    {
+        var ctl = FindFirstObjectByType<DreamThreadController>();
+        if (ctl == null) { Debug.Log("[Smoke] SKIP 실 컨트롤러 없음"); yield break; }
+        var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        var t = typeof(DreamThreadController);
+        if (slot == 0)
+        {
+            var me = NetProtoRunner.LocalPlayer;
+            var ring = new GameObject("Smoke_ThreadRing").AddComponent<ThreadAnchor>();
+            ring.connectRange = 0f; // 다른 사람이 실수로 걸지 않게
+            ring.transform.position = me.position + Vector3.up * 2.5f;
+            t.GetMethod("BeginHang", flags).Invoke(ctl, new object[] { me.GetComponent<PlayerMover>(), me.GetComponent<Rigidbody>(), ring });
+            yield return new WaitForSecondsRealtime(1.5f);
+            for (int i = 0; i < 30; i++) { ring.transform.position += Vector3.right * 0.1f; yield return new WaitForSecondsRealtime(0.05f); }
+            yield return new WaitForSecondsRealtime(4f); // 다른 PC가 확인할 시간
+            t.GetMethod("Release", flags).Invoke(ctl, new object[] { false });
+            Destroy(ring.gameObject);
+            yield return new WaitForSecondsRealtime(1f);
+            yield break;
+        }
+        var bodies = (float[])t.GetField("mpBody", flags).GetValue(ctl);
+        var anchors = (Vector3[])t.GetField("mpAnchor", flags).GetValue(ctl);
+        yield return Until(() => bodies[0] > 0f, 10f);
+        Check(bodies[0] > 0f, "실 매달림 공유");
+        Vector3 first = anchors[0];
+        yield return Until(() => anchors[0].x - first.x > 2.8f, 8f);
+        Check(anchors[0].x - first.x > 2.8f, $"실 고리 이동 공유 (Δx {anchors[0].x - first.x:F2})");
+        yield return Until(() => bodies[0] <= 0f, 10f);
+        Check(bodies[0] <= 0f, "실 끊김 공유");
+    }
+
     // 멀티: 슬롯 1의 주인이 커졌다가 R로 돌아오는 것을 다른 PC도 본다
     IEnumerator CheckScaleResetMp(MpLobby L, int slot, bool host, int map)
     {
@@ -655,7 +794,10 @@ public class MpSmoke : MonoBehaviour
         {
             var me = NetProtoRunner.LocalPlayer;
             if (!me.TryGetComponent(out PlayerEnergyReceiver r)) r = me.gameObject.AddComponent<PlayerEnergyReceiver>();
-            r.TryPickup(Ball(slot == 1 ? EnergyColor.Orange : EnergyColor.Blue));
+            var mine = Ball(slot == 1 ? EnergyColor.Orange : EnergyColor.Blue);
+            Put(me, mine.transform.position + Vector3.up * 1f); // 포탈 구역 안에서 든다(밖에서 들면 곧바로 원래 자리로)
+            yield return new WaitForSecondsRealtime(0.3f);
+            r.TryPickup(mine);
         }
         yield return Until(() => Ball(EnergyColor.Orange).State == EnergyBall.BallState.Carried && Ball(EnergyColor.Blue).State == EnergyBall.BallState.Carried, 12f);
         Check(Ball(EnergyColor.Orange).Owner != null && Ball(EnergyColor.Blue).Owner != null, "맵4 볼 두 개를 각각 듦");
@@ -997,6 +1139,59 @@ public class MpSmoke : MonoBehaviour
         yield return Barrier("tm-end", slot);
     }
 
+    // ESC "대기 화면으로 돌아가기"(2026-12-05): 방장이 누르면 전원이 세션을 유지한 채 대기 화면으로 → 슬롯 유지·준비 해제·기믹 상태 비움 →
+    // 같은 맵으로 다시 시작 → 다시 돌아온 뒤 대기 화면에서 나간 사람 자리가 빈다. 맵 0~3 각각 tl.ps1로 돈다.
+    IEnumerator CheckReturnToLobby(MpLobby L, MpNet mp, int slot, bool host, int map, string path)
+    {
+        Check(PauseMenuController.OnReturnToLobby != null && PauseMenuController.ReturnToLobbyAllowed == host, $"맵{map + 1} ESC 대기 화면 버튼 (방장만={PauseMenuController.ReturnToLobbyAllowed})");
+        yield return Barrier("tl-go", slot);
+        if (host) PauseMenuController.OnReturnToLobby();
+        yield return LobbyAgain(L, mp, slot, map, "1차");
+
+        L.SetReadyRpc(true);
+        if (host)
+        {
+            yield return Until(() => L.CanStart, 60f);
+            Check(L.CanStart, "대기 화면에서 다시 3명 준비");
+            L.StartRpc();
+        }
+        yield return Until(() => Active == path && NetProtoRunner.LocalPlayer != null, 90f);
+        Check(Active == path && NetProtoRunner.LocalPlayer != null, $"맵{map + 1} 대기 화면에서 다시 시작 → 내 도형 스폰");
+        yield return new WaitForSecondsRealtime(6f);
+        Check(FindObjectsByType<NetProtoPlayer>(FindObjectsSortMode.None).Length == 3, "다시 시작 후 네트워크 도형 3개");
+        if (map == 3) Check(FindFirstObjectByType<Map4Director>().LoadedSectorCount == 8, "다시 시작 후 맵4 섹터 8개 로드");
+        FlushErrors("대기 화면 후 재시작 맵" + (map + 1));
+
+        yield return Barrier("tl-go2", slot);
+        if (host) PauseMenuController.OnReturnToLobby();
+        yield return LobbyAgain(L, mp, slot, map, "2차");
+        if (slot == 2)
+        {
+            var leave = mp.Leave(null);
+            yield return Until(() => leave.IsCompleted, 20f);
+        }
+        else
+        {
+            yield return Until(() => L.Owners[2] == MpLobby.Empty, 20f);
+            Check(L.Owners[2] == MpLobby.Empty, "대기 화면에서 나간 사람 자리 비움");
+        }
+    }
+
+    IEnumerator LobbyAgain(MpLobby L, MpNet mp, int slot, int map, string tag)
+    {
+        yield return Until(() => SceneManager.GetActiveScene().name == MpNet.HomeScene && FindFirstObjectByType<MpMenu>() != null, 30f);
+        // 대기 화면 이동 RPC가 서버 상태(NetworkVariable/List) 변경보다 먼저 도착할 수 있다 — 상태가 따라올 때까지 잠깐 기다린다
+        yield return Until(() => !L.Started.Value && !L.Ready[slot] && L.SyncVals.Count == 0 && L.PoseVals.Count == 0, 5f);
+        var menu = FindFirstObjectByType<MpMenu>();
+        string view = menu != null ? typeof(MpMenu).GetField("v", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(menu).ToString() : "없음";
+        Check(view == "Lobby" && mp.Session != null, $"{tag} 대기 화면 복귀·세션 유지 (화면 {view})");
+        Check(L.Owners[slot] == mp.NM.LocalClientId && !L.Ready[slot] && !L.Started.Value && L.Map.Value == map, $"{tag} 슬롯 유지·준비 해제·맵 유지");
+        Check(L.SyncVals.Count == 0 && L.PoseVals.Count == 0 && !L.Cleared.Value, $"{tag} 기믹 상태 비움 (값 {L.SyncVals.Count}, 자세 {L.PoseVals.Count})");
+        Check(FindObjectsByType<NetProtoPlayer>(FindObjectsSortMode.None).Length == 0, $"{tag} 도형 내려감");
+        Check(PauseMenuController.OnReturnToLobby == null && PauseMenuController.OnLeaveToMain == null && Time.timeScale == 1f && !InputGate.Blocked, $"{tag} 훅 해제·시간·입력 정상");
+        Check(SceneManager.sceneCount == 1, $"{tag} 맵 씬 모두 내려감 ({SceneManager.sceneCount})");
+    }
+
     IEnumerator BackHome(string how)
     {
         yield return Until(() => SceneManager.GetActiveScene().name == MpNet.HomeScene, 30f);
@@ -1144,6 +1339,15 @@ public class MpSmoke : MonoBehaviour
         Check(minGap > 1f, $"멀티 맵{map + 1} 도형끼리 겹치지 않음 (최소 간격 {minGap:F2}m)");
         CheckControllers($"멀티 맵{map + 1}");
         if (map == 3) Check(FindFirstObjectByType<Map4Director>().LoadedSectorCount == 8, "맵4 섹터 8개 로드");
+        if (map == 3)
+        {
+            Check(FindFirstObjectByType<DreamThreadController>() != null && FindFirstObjectByType<ThreadPinPlacer>() != null, "맵4 실·핀 기믹 존재");
+            var bridges = FindObjectsByType<ThreadBridge>(FindObjectsSortMode.None);
+            Check(bridges.Length > 0 && bridges.All(b => !b.allowPinBranches), $"맵4 줄다리 핀 가지 차단 ({bridges.Count(b => !b.allowPinBranches)}/{bridges.Length})");
+            var levers = FindObjectsByType<SequenceLever>(FindObjectsSortMode.None);
+            var icons = FindObjectsByType<Transform>(FindObjectsSortMode.None).Where(t => t.name.StartsWith("LeverSymbolIcon_") && t.parent == null).ToArray();
+            Check(levers.Length == 3 && icons.Length == 3 && icons.All(t => t.GetComponentsInChildren<LineRenderer>().Length >= 1 && (t.lossyScale - Vector3.one).sqrMagnitude < 1e-4f), $"맵4 S2 레버 기호 표시·배율 1 (기호 {icons.Length}/레버 {levers.Length})");
+        }
         var pause = FindFirstObjectByType<PauseMenuController>();
         var t = typeof(PauseMenuController); var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
         t.GetMethod("Open", flags).Invoke(pause, null);
@@ -1163,7 +1367,8 @@ public class MpSmoke : MonoBehaviour
                 Check(iso.Current == IsolationRescueController.State.Idle, $"맵4 안쪽 도형이 방을 떠나면 격리 준비 취소 ({iso.Current})");
             }
         }
-        if (args.Contains("-crash")) yield return CheckCrash(L, slot);
+        if (args.Contains("-tolobby")) yield return CheckReturnToLobby(L, mp, slot, host, map, path);
+        else if (args.Contains("-crash")) yield return CheckCrash(L, slot);
         else if (map == 1) yield return CheckKitchenMp(L, slot);
         else if (map == 2) yield return CheckToyWorldMp(L, slot);
         else if (map == 3 && args.Contains("-rejoin")) yield return CheckLabRejoinMp(slot);
@@ -1172,6 +1377,7 @@ public class MpSmoke : MonoBehaviour
         else if (args.Contains("-rejointeam")) { yield return CheckRejoinTeamCheckpoint(slot); }
         else if (args.Contains("-rejoin")) { yield return CheckRejoinCheckpoint(slot); }
         else { yield return CheckScaleResetMp(L, slot, host, map); yield return CheckCoopPlatformMp(slot, host); }
+        if (!args.Contains("-tolobby") && !args.Contains("-crash") && !args.Contains("-rejoin") && !args.Contains("-rejointeam") && !args.Contains("-isospread")) { yield return CheckThreadAnchorMp(slot); yield return CheckQaParticipantMp(slot); }
         FlushErrors("멀티 맵" + (map + 1));
         yield return new WaitForSecondsRealtime(host ? 8f : 2f);
         var leave = mp.Leave(null);

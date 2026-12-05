@@ -7,7 +7,8 @@ using UnityEngine;
 using UnityEngine.SceneManagement;
 using Shape = PlayerShapeStats.ShapeKind;
 
-/// <summary>Ephemeral QA commands. The host is the only writer of shared QA state.</summary>
+/// <summary>Ephemeral QA commands. The host is the only writer of shared QA state — 참가자의 명령은 방장 PC로 보내 그 참가자를
+/// 기준으로 실행하고 결과 문구만 돌려받는다(2026-12-05 결정). 여는 키는 / (` 도 유지 — 맥 키보드에서 `가 불편).</summary>
 [DefaultExecutionOrder(-500)]
 internal sealed class QaCommandConsole : MonoBehaviour, IMpSynced, IMpPosed
 {
@@ -67,13 +68,14 @@ internal sealed class QaCommandConsole : MonoBehaviour, IMpSynced, IMpPosed
 
     private void Update()
     {
+        WheelInput.Delta(); // 기믹 근처가 아니어도 휠 진단 값이 갱신되게(맥 테스트)
         RefreshSession();
         if (IsCleared())
         {
             Close();
             return;
         }
-        bool toggle = Input.GetKeyDown(KeyCode.BackQuote);
+        bool toggle = Input.GetKeyDown(KeyCode.Slash) || Input.GetKeyDown(KeyCode.BackQuote);
         if (open)
         {
             if (toggle || Input.GetKeyDown(KeyCode.Escape)) Close();
@@ -204,20 +206,19 @@ internal sealed class QaCommandConsole : MonoBehaviour, IMpSynced, IMpPosed
     {
         if (!open) return;
         const float margin = 12f;
-        const float height = 155f;
+        const float height = 180f;
         float width = Mathf.Min(590f, Screen.width - 2f * margin);
         GUILayout.BeginArea(new Rect(margin, Screen.height - height - margin, width, height), GUI.skin.box);
-        GUILayout.Label("QA Console  [` / Esc]");
+        GUILayout.Label("QA Console  [/ · ` · Esc]");
         GUILayout.Label(Help);
-        bool isClient = MpSync.IsClient;
-        if (isClient) GUILayout.Label("호스트만 명령을 실행할 수 있습니다.");
-        else if (!string.IsNullOrEmpty(message) && message != Help) GUILayout.Label(message);
-        GUI.enabled = !isClient;
+        GUILayout.Label($"휠 진단(맥 테스트용): axis {WheelInput.LastAxis:F3} / scrollDelta {WheelInput.LastDelta:F3}");
+        if (!string.IsNullOrEmpty(message) && message != Help) GUILayout.Label(message);
         GUILayout.BeginHorizontal();
         Event evt = Event.current;
         bool enter = evt.type == EventType.KeyDown && GUI.GetNameOfFocusedControl() == FieldName &&
             (evt.keyCode == KeyCode.Return || evt.keyCode == KeyCode.KeypadEnter);
-        if (enter || (evt.type == EventType.KeyDown && evt.keyCode == KeyCode.BackQuote)) evt.Use();
+        bool toggleKey = evt.keyCode == KeyCode.BackQuote || evt.keyCode == KeyCode.Slash || evt.character == '/' || evt.character == '`';
+        if (enter || (evt.type == EventType.KeyDown && toggleKey)) evt.Use(); // 여닫는 키가 입력칸에 찍히지 않게
         GUI.SetNextControlName(FieldName);
         input = GUILayout.TextField(input, 150);
         bool submit = GUILayout.Button("실행", GUILayout.Width(65f));
@@ -227,13 +228,12 @@ internal sealed class QaCommandConsole : MonoBehaviour, IMpSynced, IMpPosed
             GUI.FocusControl(FieldName);
             focusInput = false;
         }
-        if ((submit || enter) && !isClient)
+        if (submit || enter)
         {
             message = ExecuteCommand(input);
             input = "";
             focusInput = true;
         }
-        GUI.enabled = true;
         GUILayout.EndArea();
     }
 
@@ -244,7 +244,12 @@ internal sealed class QaCommandConsole : MonoBehaviour, IMpSynced, IMpPosed
         if (parts.Length == 0 || (parts.Length == 1 && parts[0].Equals("help", StringComparison.OrdinalIgnoreCase)))
             return Help;
         if (!HasPlayableScene() || IsCleared()) return "플레이 중인 맵에서 사용해 주세요.";
-        if (MpSync.IsClient || (lobby != null && !MpSync.IsServer)) return "호스트만 실행할 수 있습니다.";
+        if (MpSync.IsClient || (lobby != null && !MpSync.IsServer))
+        {
+            if (lobby == null) return "방에 연결되어 있지 않습니다.";
+            lobby.QaCommandRpc(command, round);
+            return "방장 PC에서 실행 중…";
+        }
 
         switch (parts[0].ToLowerInvariant())
         {
@@ -258,6 +263,24 @@ internal sealed class QaCommandConsole : MonoBehaviour, IMpSynced, IMpPosed
             case "weight": return SetStat(parts, isSpeed: false);
             default: return "명령 또는 인자가 올바르지 않습니다. help를 입력해 주세요.";
         }
+    }
+
+    // 방장 PC가 참가자의 명령을 실행하는 동안의 요청자(기준 도형 = 그 참가자의 몸). null = 방장 자신.
+    private ulong? requester;
+
+    /// <summary>[방장 PC] 참가자가 보낸 명령을 그 참가자 기준으로 실행하고 결과 문구를 돌려준다(MpLobby.QaCommandRpc).</summary>
+    internal static string ExecuteFor(string command, ulong clientId)
+    {
+        if (instance == null) return "QA 콘솔이 준비되지 않았습니다.";
+        instance.requester = clientId;
+        try { return instance.ExecuteCommand(command); }
+        finally { instance.requester = null; }
+    }
+
+    /// <summary>[참가자 PC] 방장 PC가 돌려준 실행 결과.</summary>
+    internal static void ShowReply(string reply)
+    {
+        if (instance != null) instance.message = reply ?? "";
     }
 
     private void RefreshRoster()
@@ -276,6 +299,12 @@ internal sealed class QaCommandConsole : MonoBehaviour, IMpSynced, IMpPosed
     private PlayerMover AnchorPlayer()
     {
         RefreshRoster();
+        if (requester.HasValue)
+        {
+            foreach (PlayerMover player in roster)
+                if (player.TryGetComponent(out NetworkObject owned) && owned.OwnerClientId == requester.Value) return player;
+            return null;
+        }
         Transform target = MpSync.Active ? NetProtoRunner.LocalPlayer : PlayerControlSwitcher.ActiveTarget;
         foreach (PlayerMover player in roster)
             if (player.transform == target) return player;

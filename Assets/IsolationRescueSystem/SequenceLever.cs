@@ -57,6 +57,7 @@ public class SequenceLever : MonoBehaviour
 
     private void Start()
     {
+        LeverSymbolIcon.Attach(this);
         if (lever == null)
             Debug.LogWarning($"[SequenceLever] '{name}'에 LeverHead가 연결되지 않아 동작하지 않는다.", this);
         if (controller == null)

@@ -19,8 +19,10 @@ public class RailCartRider : MonoBehaviour, IInteractionProvider, IMpSynced, IMp
 {
     [Tooltip("탑승/하차 대상 카트. 비워두면 이 컴포넌트가 붙은 오브젝트의 RailCart를 찾는다.")]
     public RailCart cart;
-    [Tooltip("이 거리 안에서 C를 누르면 탑승(또는 하차)한다.")]
-    public float boardRange = 2.5f;
+    [Tooltip("탑승은 카트 겉면(콜라이더)과 플레이어 몸 겉면 사이 틈이 이 거리(Unit) 이하일 때만 뜬다 — 카트에 붙었을 때만. " +
+             "조금이라도 떨어져 있으면 같은 E 키의 다른 액션(예: 카트 위 고리에 실 연결)이 뜬다(2026-12-05 결정). " +
+             "옛 boardRange(카트 중심에서 2.5U)는 실 연결 자리까지 덮어 '탑승'만 보이게 했다.")]
+    public float boardGap = 0.3f;
     [Tooltip("탑승 시 플레이어를 놓을 좌석 지점(카트 자식 Transform). 비워두면 이 오브젝트의 " +
              "위치를 쓴다.")]
     public Transform seat;
@@ -34,10 +36,33 @@ public class RailCartRider : MonoBehaviour, IInteractionProvider, IMpSynced, IMp
     private Collider[] occupantColliders;
     private Collider[] cartColliders;
 
+    private Collider[] gapColliders; // 틈 측정용 카트 솔리드 콜라이더
+
     void Awake()
     {
         if (cart == null) cart = GetComponent<RailCart>();
         mpId = MpSync.Register(this);
+        var solids = new System.Collections.Generic.List<Collider>();
+        foreach (Collider c in cart != null ? cart.GetComponentsInChildren<Collider>(true) : GetComponentsInChildren<Collider>(true))
+            if (!c.isTrigger) solids.Add(c);
+        gapColliders = solids.ToArray();
+    }
+
+    /// <summary>플레이어 몸 겉면에서 이 카트 겉면까지의 틈(Unit). 카트 콜라이더가 없으면 중심 거리.</summary>
+    private float GapTo(Rigidbody body)
+    {
+        if (gapColliders == null || gapColliders.Length == 0) return Vector3.Distance(body.position, transform.position);
+        PlayerShapeIdentity id = body.GetComponent<PlayerShapeIdentity>();
+        Collider mine = id != null && id.solidCollider != null && id.solidCollider.enabled ? id.solidCollider : null;
+        float best = float.MaxValue;
+        foreach (Collider c in gapColliders)
+        {
+            if (c == null || !c.enabled) continue;
+            Vector3 onCart = c.ClosestPoint(body.position);
+            Vector3 onBody = mine != null ? mine.ClosestPoint(onCart) : body.position;
+            best = Mathf.Min(best, Vector3.Distance(onCart, onBody));
+        }
+        return best;
     }
 
     void OnDestroy() => MpSync.Unregister(mpId, this);
@@ -147,8 +172,8 @@ public class RailCartRider : MonoBehaviour, IInteractionProvider, IMpSynced, IMp
         if (RemoteOccupied) return; // 다른 플레이어가 타고 있거나 배정 중이다
         Rigidbody body = mover.GetComponent<Rigidbody>();
         if (body == null) return;
-        float d = Vector3.Distance(body.position, transform.position);
-        if (d > boardRange) return;
+        float d = GapTo(body);
+        if (d > boardGap) return;
         into.Add(new InteractionAction
         {
             channel = InteractionChannel.Hand, trigger = InteractionTrigger.Tap,
@@ -219,9 +244,9 @@ public class RailCartRider : MonoBehaviour, IInteractionProvider, IMpSynced, IMp
             return;
         }
 
-        float myDistance = Vector3.Distance(body.position, transform.position);
-        if (myDistance > boardRange) return;
-        if (!IsNearestRider(body.position, myDistance)) return;
+        float myDistance = GapTo(body);
+        if (myDistance > boardGap) return;
+        if (!IsNearestRider(body, myDistance)) return;
 
         if (MpSync.Active)
         {
@@ -242,13 +267,13 @@ public class RailCartRider : MonoBehaviour, IInteractionProvider, IMpSynced, IMp
 
     // 여러 레일카의 탑승 범위가 겹치는 위치에서 C를 누르면 가장 가까운 카트에만 탑승한다 —
     // CatapultBucket.IsNearestBucket과 같은 이유(C는 전역 키).
-    private bool IsNearestRider(Vector3 playerPosition, float myDistance)
+    private bool IsNearestRider(Rigidbody body, float myDistance)
     {
         foreach (RailCartRider other in Object.FindObjectsByType<RailCartRider>(FindObjectsSortMode.None))
         {
             if (other == this) continue;
-            float otherDistance = Vector3.Distance(playerPosition, other.transform.position);
-            if (otherDistance > other.boardRange) continue;
+            float otherDistance = other.GapTo(body);
+            if (otherDistance > other.boardGap) continue;
             if (otherDistance < myDistance) return false;
             if (otherDistance == myDistance && other.GetInstanceID() < GetInstanceID()) return false;
         }

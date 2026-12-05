@@ -141,6 +141,12 @@ public class DreamThreadController : MonoBehaviour, IInteractionProvider, IMpSyn
     private readonly float[] mpBody = new float[MpSlots];
     private readonly Vector3[] mpAnchor = new Vector3[MpSlots];
     private readonly LineRenderer[] mpLines = new LineRenderer[MpSlots];
+    private readonly Vector3[] mpDrawnAnchor = new Vector3[MpSlots]; // 남의 실 그리기용으로 부드럽게 따라가는 고리 위치
+    // 고리가 움직이면(레일카·네모 닻·움직이는 벽의 핀) 몸 주인 PC가 새 위치를 다시 올린다 — 예전엔 매달린 순간 1회만 보내
+    // 다른 PC에선 실이 옛 자리에 남았다(2026-12-03 플레이테스트). 정적 고리는 다시 보내지 않는다.
+    private const float MpResendInterval = 0.1f, MpResendDistance = 0.05f;
+    private Vector3 mpSentAnchor;
+    private float mpNextResend;
 
     void OnDestroy() => MpSync.Unregister(mpId, this);
 
@@ -158,6 +164,7 @@ public class DreamThreadController : MonoBehaviour, IInteractionProvider, IMpSyn
         ulong sender = MpSync.SenderId != ulong.MaxValue ? MpSync.SenderId : Unity.Netcode.NetworkManager.Singleton.LocalClientId;
         int slot = MpLobby.I != null ? MpLobby.I.SlotOf(sender) : -1;
         if (slot < 0 || slot >= MpSlots) return;
+        if (kind == 0 && !float.IsFinite(data.x + data.y + data.z)) return;
         mpBody[slot] = kind == 0 ? arg + 1f : 0f;
         if (kind == 0) mpAnchor[slot] = data;
         MpSync.Publish(mpId, slot * 4, mpBody[slot]);
@@ -169,6 +176,8 @@ public class DreamThreadController : MonoBehaviour, IInteractionProvider, IMpSyn
         if (!MpSync.Active || body == null) return;
         var no = body.GetComponentInParent<Unity.Netcode.NetworkObject>();
         if (no != null) MpSync.SendEvent(mpId, hanging ? 0 : 1, anchorPos, (uint)no.NetworkObjectId);
+        mpSentAnchor = anchorPos;
+        mpNextResend = Time.time + MpResendInterval;
     }
 
     private void DrawRemoteThreads()
@@ -181,7 +190,10 @@ public class DreamThreadController : MonoBehaviour, IInteractionProvider, IMpSyn
                 && nm.SpawnManager.SpawnedObjects.TryGetValue((ulong)(mpBody[i] - 1f), out var no) && no != null && !no.IsOwner)
             {
                 if (mpLines[i] == null) mpLines[i] = MakeRemoteLine(i);
-                mpLines[i].SetPosition(0, mpAnchor[i]);
+                // 새로 매달렸거나 멀리 옮겨졌으면 바로, 아니면 0.1초 간격 갱신 사이를 부드럽게 잇는다.
+                bool jump = !mpLines[i].enabled || (mpDrawnAnchor[i] - mpAnchor[i]).sqrMagnitude > 4f;
+                mpDrawnAnchor[i] = jump ? mpAnchor[i] : Vector3.Lerp(mpDrawnAnchor[i], mpAnchor[i], 1f - Mathf.Exp(-20f * Time.deltaTime));
+                mpLines[i].SetPosition(0, mpDrawnAnchor[i]);
                 mpLines[i].SetPosition(1, no.transform.position);
                 show = true;
             }
@@ -357,6 +369,8 @@ public class DreamThreadController : MonoBehaviour, IInteractionProvider, IMpSyn
             joint.connectedAnchor = anchor.transform.position;
             lastAnchorPos = anchor.transform.position;
         }
+        if (Time.time >= mpNextResend && (lastAnchorPos - mpSentAnchor).sqrMagnitude > MpResendDistance * MpResendDistance)
+            MpNotify(true, activeBody, lastAnchorPos);
 
         // 길이 릴은 조작 여부와 무관하게 계속 수렴시킨다(조인트 리밋의 물리적 상태이므로).
         if (!Mathf.Approximately(currentLength, targetLength))
@@ -526,7 +540,7 @@ public class DreamThreadController : MonoBehaviour, IInteractionProvider, IMpSyn
     // — 줄일 때 하드 리밋을 한 번에 확 당겨 생기는 뚝뚝 끊김을 물리 스텝에 걸쳐 분산하기 위함.
     private void HandleWheel()
     {
-        float scroll = Input.GetAxis("Mouse ScrollWheel");
+        float scroll = WheelInput.Delta();
         if (Mathf.Abs(scroll) < 1e-4f) return;
         // 위로 굴림(양수) → 짧아진다(끌어올림).
         targetLength = Mathf.Clamp(targetLength - scroll * wheelSensitivity, minLength, maxLength);

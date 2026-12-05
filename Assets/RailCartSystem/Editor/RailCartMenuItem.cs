@@ -136,7 +136,6 @@ public static class RailCartMenuItem
         RailCartRider rider = cartObj.AddComponent<RailCartRider>();
         rider.cart = cart;
         rider.seat = seatObj.transform;
-        rider.boardRange = 2.5f;
         // 하차 지점도 몸체 폭(BodyWidth)에 맞춰 벽 바깥으로 확실히 나가게 잡는다 — 기본값(0.9)은
         // 확대 전 몸체 기준이라 지금은 벽 안쪽에 놓일 수 있다.
         rider.exitLocalOffset = new Vector3(BodyWidth * 0.5f + 0.5f, 0f, 0f);
