@@ -173,7 +173,7 @@ public class WindupAxle : MonoBehaviour, IMpSynced, IMpEventSink
 
         InteractionController.ShowHint("[마우스 휠] 태엽 감기 (위·아래로 방향 선택)");
         float unit = Mathf.Max(0.01f, wheelUnitsPerWind);
-        wheelAccum = AccumulateWheel(wheelAccum, Input.GetAxis("Mouse ScrollWheel"), unit, Time.time < nextCrankSwingTime);
+        wheelAccum = AccumulateWheel(wheelAccum, WheelInput.Delta(), unit, Time.time < nextCrankSwingTime);
         if (Mathf.Abs(wheelAccum) >= unit && ApplyRotation(Mathf.Sign(wheelAccum) * unit))
             wheelAccum = 0f;
     }

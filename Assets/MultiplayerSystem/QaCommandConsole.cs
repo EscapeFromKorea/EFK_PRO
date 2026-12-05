@@ -68,6 +68,7 @@ internal sealed class QaCommandConsole : MonoBehaviour, IMpSynced, IMpPosed
 
     private void Update()
     {
+        WheelInput.Delta(); // 기믹 근처가 아니어도 휠 진단 값이 갱신되게(맥 테스트)
         RefreshSession();
         if (IsCleared())
         {
@@ -205,11 +206,12 @@ internal sealed class QaCommandConsole : MonoBehaviour, IMpSynced, IMpPosed
     {
         if (!open) return;
         const float margin = 12f;
-        const float height = 155f;
+        const float height = 180f;
         float width = Mathf.Min(590f, Screen.width - 2f * margin);
         GUILayout.BeginArea(new Rect(margin, Screen.height - height - margin, width, height), GUI.skin.box);
         GUILayout.Label("QA Console  [/ · ` · Esc]");
         GUILayout.Label(Help);
+        GUILayout.Label($"휠 진단(맥 테스트용): axis {WheelInput.LastAxis:F3} / scrollDelta {WheelInput.LastDelta:F3}");
         if (!string.IsNullOrEmpty(message) && message != Help) GUILayout.Label(message);
         GUILayout.BeginHorizontal();
         Event evt = Event.current;

@@ -540,7 +540,7 @@ public class DreamThreadController : MonoBehaviour, IInteractionProvider, IMpSyn
     // — 줄일 때 하드 리밋을 한 번에 확 당겨 생기는 뚝뚝 끊김을 물리 스텝에 걸쳐 분산하기 위함.
     private void HandleWheel()
     {
-        float scroll = Input.GetAxis("Mouse ScrollWheel");
+        float scroll = WheelInput.Delta();
         if (Mathf.Abs(scroll) < 1e-4f) return;
         // 위로 굴림(양수) → 짧아진다(끌어올림).
         targetLength = Mathf.Clamp(targetLength - scroll * wheelSensitivity, minLength, maxLength);

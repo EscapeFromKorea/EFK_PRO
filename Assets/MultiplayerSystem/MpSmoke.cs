@@ -115,6 +115,7 @@ public class MpSmoke : MonoBehaviour
         Check(Time.timeScale == 0f && InputGate.Blocked, n + " ESC 일시정지 시간 정지");
         Check(PauseMenuController.OnLeaveToMain != null, n + " 메인화면으로 나가기 활성");
         Check(PauseMenuController.OnReturnToLobby == null, n + " 싱글엔 대기 화면 버튼 없음");
+        if (i == 0) Check(GameFont.Korean != null && GameFont.Korean.HasCharacter('가') && GameFont.Korean.HasCharacter('A'), "한글 글꼴(Pretendard) 로드·한글 글자 포함");
         t.GetMethod("Close", flags).Invoke(pause, null);
         Check(Time.timeScale == 1f && !InputGate.Blocked, n + " ESC 해제 후 복원");
         yield return null;
