@@ -1184,6 +1184,12 @@ public class MpSmoke : MonoBehaviour
         Check(minGap > 1f, $"멀티 맵{map + 1} 도형끼리 겹치지 않음 (최소 간격 {minGap:F2}m)");
         CheckControllers($"멀티 맵{map + 1}");
         if (map == 3) Check(FindFirstObjectByType<Map4Director>().LoadedSectorCount == 8, "맵4 섹터 8개 로드");
+        if (map == 3)
+        {
+            Check(FindFirstObjectByType<DreamThreadController>() != null && FindFirstObjectByType<ThreadPinPlacer>() != null, "맵4 실·핀 기믹 존재");
+            var bridges = FindObjectsByType<ThreadBridge>(FindObjectsSortMode.None);
+            Check(bridges.Length > 0 && bridges.All(b => !b.allowPinBranches), $"맵4 줄다리 핀 가지 차단 ({bridges.Count(b => !b.allowPinBranches)}/{bridges.Length})");
+        }
         var pause = FindFirstObjectByType<PauseMenuController>();
         var t = typeof(PauseMenuController); var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
         t.GetMethod("Open", flags).Invoke(pause, null);
