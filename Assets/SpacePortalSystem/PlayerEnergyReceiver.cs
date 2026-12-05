@@ -90,6 +90,8 @@ public class PlayerEnergyReceiver : MonoBehaviour
             PaintGlow(glowColor);
         }
 
+        RevokeOutsidePortalZone();
+
         if (!IsControlledByLocalPlayer)
         {
             // 조작권을 잃은 동안엔 입력을 전부 무시한다(저장소 관용구 — PlayerJump 등과 동일).
@@ -98,6 +100,37 @@ public class PlayerEnergyReceiver : MonoBehaviour
         }
 
         HandleAim();
+    }
+
+    // 포탈 구역(에너지볼이 놓인 섹터, 맵4 S6)을 벗어나면 설치 소유 색을 회수한다 — 예전엔 리셋이 없어 다음 섹터에서도
+    // 포탈을 다시 놓을 수 있었다(2026-12-03 플레이테스트). 이미 설치된 포탈은 그대로 남긴다(2026-12-05 결정).
+    // 섹터가 없는 씬(SampleScene 등)에서는 아무것도 하지 않는다.
+    private static SectorController portalZone;
+    private static bool portalZoneResolved;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetZone() { portalZone = null; portalZoneResolved = false; }
+
+    private void RevokeOutsidePortalZone()
+    {
+        if (InstalledColor == null) return;
+        if (!portalZoneResolved || portalZone == null)
+        {
+            EnergyBall ball = Object.FindFirstObjectByType<EnergyBall>();
+            portalZone = ball != null ? ball.GetComponentInParent<SectorController>() : null;
+            portalZoneResolved = portalZone != null;
+            if (portalZone == null) return;
+        }
+        if (InsideSector(portalZone, transform.position)) return;
+        InstalledColor = null;
+        if (aiming) StopAiming();
+    }
+
+    /// <summary>섹터 바닥 사각형(폭 width, 길이 length, 여유 1U) 안인가 — Lab_MapPresentation.IsCurrentSector와 같은 기준.</summary>
+    public static bool InsideSector(SectorController sector, Vector3 worldPos)
+    {
+        Vector3 local = sector.transform.InverseTransformPoint(worldPos);
+        return Mathf.Abs(local.x) <= sector.width * 0.5f + 1f && local.z >= -1f && local.z <= sector.length + 1f && Mathf.Abs(local.y) <= 30f;
     }
 
     /// <summary>EnergyBall의 E 탭 줍기 액션이 호출한다. 이미 다른 색을 들고 있으면 주울 수 없다

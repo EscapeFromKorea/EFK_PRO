@@ -260,6 +260,22 @@ public class MpSmoke : MonoBehaviour
         System.Func<SpacePortal> portal = () => ball.color == EnergyColor.Orange ? SpacePortal.Orange : SpacePortal.Blue;
         yield return Until(() => portal() != null && portal().transform.parent == surface.transform, 12f);
         Check(portal() != null && portal().transform.parent == surface.transform, "맵4 포탈 설치 공유");
+        if (slot == 2)
+        {
+            // 포탈 구역(S6) 안에서는 설치 소유 색이 남고, 밖으로 나가면 회수된다. 설치된 포탈은 그대로(2026-12-05 결정).
+            var receiver = me.GetComponent<PlayerEnergyReceiver>();
+            var installed = typeof(PlayerEnergyReceiver).GetProperty("InstalledColor");
+            Vector3 home = me.position;
+            Put(me, ball.transform.position + Vector3.up * 1f);
+            installed.SetValue(receiver, (EnergyColor?)ball.color);
+            yield return new WaitForSecondsRealtime(0.3f);
+            Check(receiver.InstalledColor != null, "맵4 포탈 구역 안에선 포탈 능력 유지");
+            FindFirstObjectByType<Map4Director>().TryGetSector(1, out var s1);
+            Put(me, s1.spawnSlots[2].position + Vector3.up * 0.5f);
+            yield return new WaitForSecondsRealtime(0.3f);
+            Put(me, home);
+            Check(receiver.InstalledColor == null && portal() != null, "맵4 포탈 구역 밖으로 나가면 능력 회수·포탈은 남음");
+        }
         yield return Barrier("portal", slot);
 
         // 혼합대: 슬롯 1이 역할을 맡고 서버의 조합식대로 넣는다(조합식이 다르면 완성되지 않는다)
