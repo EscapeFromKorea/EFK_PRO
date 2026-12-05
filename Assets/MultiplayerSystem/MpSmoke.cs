@@ -466,6 +466,12 @@ public class MpSmoke : MonoBehaviour
         float cartY = cart.transform.position.y;
         if (slot == 0)
         {
+            // 붙지 않고 조금 떨어져 있으면 탑승이 안 떠야 한다(같은 E의 실 연결에 자리를 내준다, 2026-12-05 결정).
+            Put(me, rider.transform.position + rider.transform.right * 2.2f + Vector3.up * 0.6f);
+            yield return new WaitForSecondsRealtime(0.5f);
+            typeof(RailCartRider).GetMethod("TryBoard", flags).Invoke(rider, null);
+            yield return new WaitForSecondsRealtime(0.5f);
+            Check((float)occupant.GetValue(rider) <= 0f, "맵3 레일카 조금 떨어지면 탑승 안 됨");
             Put(me, rider.transform.position + rider.transform.right * 1.5f + Vector3.up * 0.6f);
             yield return new WaitForSecondsRealtime(0.5f);
             typeof(RailCartRider).GetMethod("TryBoard", flags).Invoke(rider, null);
@@ -606,6 +612,40 @@ public class MpSmoke : MonoBehaviour
         }
         yield return Until(() => L.Cleared.Value, 25f);
         Check(L.Cleared.Value, "맵2 한 명 도착으로 전원 클리어");
+    }
+
+    // 멀티: 움직이는 고리(레일카·네모 닻·움직이는 벽의 핀)에 매달리면 다른 PC의 실도 고리를 따라간다(2026-12-05 수정).
+    // 실 컨트롤러가 있는 모든 맵에서 돈다. 슬롯 0이 임시 고리에 매달려 고리를 3m 옮기고, 다른 PC가 받은 고리 위치를 본다.
+    IEnumerator CheckThreadAnchorMp(int slot)
+    {
+        var ctl = FindFirstObjectByType<DreamThreadController>();
+        if (ctl == null) { Debug.Log("[Smoke] SKIP 실 컨트롤러 없음"); yield break; }
+        var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        var t = typeof(DreamThreadController);
+        if (slot == 0)
+        {
+            var me = NetProtoRunner.LocalPlayer;
+            var ring = new GameObject("Smoke_ThreadRing").AddComponent<ThreadAnchor>();
+            ring.connectRange = 0f; // 다른 사람이 실수로 걸지 않게
+            ring.transform.position = me.position + Vector3.up * 2.5f;
+            t.GetMethod("BeginHang", flags).Invoke(ctl, new object[] { me.GetComponent<PlayerMover>(), me.GetComponent<Rigidbody>(), ring });
+            yield return new WaitForSecondsRealtime(1.5f);
+            for (int i = 0; i < 30; i++) { ring.transform.position += Vector3.right * 0.1f; yield return new WaitForSecondsRealtime(0.05f); }
+            yield return new WaitForSecondsRealtime(4f); // 다른 PC가 확인할 시간
+            t.GetMethod("Release", flags).Invoke(ctl, new object[] { false });
+            Destroy(ring.gameObject);
+            yield return new WaitForSecondsRealtime(1f);
+            yield break;
+        }
+        var bodies = (float[])t.GetField("mpBody", flags).GetValue(ctl);
+        var anchors = (Vector3[])t.GetField("mpAnchor", flags).GetValue(ctl);
+        yield return Until(() => bodies[0] > 0f, 10f);
+        Check(bodies[0] > 0f, "실 매달림 공유");
+        Vector3 first = anchors[0];
+        yield return Until(() => anchors[0].x - first.x > 2.8f, 8f);
+        Check(anchors[0].x - first.x > 2.8f, $"실 고리 이동 공유 (Δx {anchors[0].x - first.x:F2})");
+        yield return Until(() => bodies[0] <= 0f, 10f);
+        Check(bodies[0] <= 0f, "실 끊김 공유");
     }
 
     // 멀티: 슬롯 1의 주인이 커졌다가 R로 돌아오는 것을 다른 PC도 본다
@@ -1172,6 +1212,7 @@ public class MpSmoke : MonoBehaviour
         else if (args.Contains("-rejointeam")) { yield return CheckRejoinTeamCheckpoint(slot); }
         else if (args.Contains("-rejoin")) { yield return CheckRejoinCheckpoint(slot); }
         else { yield return CheckScaleResetMp(L, slot, host, map); yield return CheckCoopPlatformMp(slot, host); }
+        if (!args.Contains("-crash") && !args.Contains("-rejoin") && !args.Contains("-rejointeam") && !args.Contains("-isospread")) yield return CheckThreadAnchorMp(slot);
         FlushErrors("멀티 맵" + (map + 1));
         yield return new WaitForSecondsRealtime(host ? 8f : 2f);
         var leave = mp.Leave(null);
