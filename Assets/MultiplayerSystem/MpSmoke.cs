@@ -121,6 +121,15 @@ public class MpSmoke : MonoBehaviour
         if (i != 1 && ctl.Length == 1) yield return CheckStartCheckpoint(n, i, ctl[0], startZone);
         if (ctl.Length == 1) yield return CheckScaleReset(n, ctl[0]);
         if (ctl.Length == 1) yield return CheckThreadSingle(n, i);
+        if (i == 3 && ctl.Length == 1)
+        {
+            // 싱글: 포탈 구역(S6) 밖에서 볼을 들고 있으면 곧바로 원래 자리로 돌아간다(2026-12-05). 시작 섹터 S1은 구역 밖이다
+            var ball = FindFirstObjectByType<EnergyBall>();
+            var r = ctl[0].GetComponent<PlayerEnergyReceiver>() ?? ctl[0].gameObject.AddComponent<PlayerEnergyReceiver>();
+            r.TryPickup(ball);
+            yield return new WaitForSecondsRealtime(0.3f);
+            Check(ball.State == EnergyBall.BallState.Ground && r.CarriedBall == null, "맵4 싱글 볼 든 채 구역 밖 → 원래 자리로");
+        }
     }
 
     // 싱글: 실 컨트롤러가 있는 맵(1·3, 2026-12-05부터 4도)에서 조작 도형이 고리에 매달렸다가 풀리면 조작이 돌아온다
@@ -266,12 +275,15 @@ public class MpSmoke : MonoBehaviour
         yield return Until(() => iso.Current == IsolationRescueController.State.Idle, 10f);
 
         // 에너지볼: 슬롯 2가 줍고 포탈을 설치한다
+        Vector3 beforeBall = me.position; // 볼 단계가 끝나면 원래 자리로 돌려 다음 단계 조건을 예전과 같게 둔다
         var ball = FirstByName<EnergyBall>();
         var surface = FirstByName<PortalSurface>();
         if (slot == 2)
         {
             var receiver = me.GetComponent<PlayerEnergyReceiver>();
             if (receiver == null) receiver = me.gameObject.AddComponent<PlayerEnergyReceiver>();
+            Put(me, ball.transform.position + Vector3.up * 1f); // 볼은 포탈 구역(S6) 안에서만 들고 있을 수 있다 — 밖에서 들면 곧바로 원래 자리로 돌아간다
+            yield return new WaitForSecondsRealtime(0.3f);
             receiver.TryPickup(ball);
         }
         yield return Until(() => ball.State == EnergyBall.BallState.Carried, 12f);
@@ -301,6 +313,30 @@ public class MpSmoke : MonoBehaviour
             Put(me, home);
             Check(receiver.InstalledColor == null && portal() != null, "맵4 포탈 구역 밖으로 나가면 능력 회수·포탈은 남음");
         }
+        // 볼을 든 채 구역 밖으로 나가면 볼이 원래 자리로 돌아간다(2026-12-05 요청). 설치 후 재생성(5초)을 기다린 뒤 슬롯 2가 다시 든다
+        yield return Until(() => ball.State == EnergyBall.BallState.Ground, 10f);
+        Vector3 ballHome = ball.transform.position;
+        if (slot == 2)
+        {
+            Put(me, ball.transform.position + Vector3.up * 1f);
+            yield return new WaitForSecondsRealtime(0.3f);
+            me.GetComponent<PlayerEnergyReceiver>().TryPickup(ball);
+        }
+        yield return Until(() => ball.State == EnergyBall.BallState.Carried, 10f);
+        Check(ball.State == EnergyBall.BallState.Carried, "맵4 볼 다시 들기 공유");
+        if (slot == 2)
+        {
+            Vector3 home2 = me.position;
+            FindFirstObjectByType<Map4Director>().TryGetSector(1, out var s1b);
+            Put(me, s1b.spawnSlots[2].position + Vector3.up * 0.5f);
+            yield return Until(() => ball.State == EnergyBall.BallState.Ground, 5f);
+            Check(me.GetComponent<PlayerEnergyReceiver>().CarriedBall == null, "맵4 볼 든 채 구역 밖 → 내 손에서 회수");
+            Put(me, home2);
+        }
+        yield return Until(() => ball.State == EnergyBall.BallState.Ground, 8f);
+        Check(ball.State == EnergyBall.BallState.Ground && (ball.transform.position - ballHome).sqrMagnitude < 1f, "맵4 볼 든 채 구역 밖 → 원래 자리로 (전원)");
+        if (slot == 2) Put(me, beforeBall);
+        yield return Barrier("ball-return", slot);
         yield return Barrier("portal", slot);
 
         // 혼합대: 슬롯 1이 역할을 맡고 서버의 조합식대로 넣는다(조합식이 다르면 완성되지 않는다)
@@ -757,7 +793,10 @@ public class MpSmoke : MonoBehaviour
         {
             var me = NetProtoRunner.LocalPlayer;
             if (!me.TryGetComponent(out PlayerEnergyReceiver r)) r = me.gameObject.AddComponent<PlayerEnergyReceiver>();
-            r.TryPickup(Ball(slot == 1 ? EnergyColor.Orange : EnergyColor.Blue));
+            var mine = Ball(slot == 1 ? EnergyColor.Orange : EnergyColor.Blue);
+            Put(me, mine.transform.position + Vector3.up * 1f); // 포탈 구역 안에서 든다(밖에서 들면 곧바로 원래 자리로)
+            yield return new WaitForSecondsRealtime(0.3f);
+            r.TryPickup(mine);
         }
         yield return Until(() => Ball(EnergyColor.Orange).State == EnergyBall.BallState.Carried && Ball(EnergyColor.Blue).State == EnergyBall.BallState.Carried, 12f);
         Check(Ball(EnergyColor.Orange).Owner != null && Ball(EnergyColor.Blue).Owner != null, "맵4 볼 두 개를 각각 듦");

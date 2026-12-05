@@ -58,6 +58,7 @@ public class EnergyBall : MonoBehaviour, IInteractionProvider, IMpSynced, IMpEve
     private uint mpId;
     private BallState mpState;
     private float mpOwner;
+    private PlayerEnergyReceiver mpCarrier; // 마지막으로 이 볼을 든 몸(내려놓기 통지용)
 
     private void OnDestroy() => MpSync.Unregister(mpId, this);
 
@@ -95,10 +96,13 @@ public class EnergyBall : MonoBehaviour, IInteractionProvider, IMpSynced, IMpEve
         PlayerMover m = mpOwner > 0f ? MpSync.MoverById((uint)(mpOwner - 1f)) : null;
         PlayerEnergyReceiver r = null;
         if (m != null && !m.TryGetComponent(out r)) r = m.gameObject.AddComponent<PlayerEnergyReceiver>();
-        if (mpState == BallState.Carried) { SetCarried(r); if (r != null) r.MpCarry(this); }
+        if (mpState == BallState.Carried) { SetCarried(r); if (r != null) r.MpCarry(this); mpCarrier = r; }
         else
         {
+            // 서버는 주인(채널 1)을 0으로 먼저 보내고 상태를 보내므로, 여기선 r이 이미 null일 수 있다 — 마지막으로 든 몸에서 내린다
             if (r != null) r.MpDrop(this);
+            if (mpCarrier != null && mpCarrier != r) mpCarrier.MpDrop(this);
+            mpCarrier = null;
             if (mpState == BallState.Installed) SetInstalled(r);
             else SetGround(originPosition);
         }
@@ -110,6 +114,7 @@ public class EnergyBall : MonoBehaviour, IInteractionProvider, IMpSynced, IMpEve
         originPosition = transform.position;
         renderers = GetComponentsInChildren<Renderer>();
         colliders = GetComponentsInChildren<Collider>();
+        zone = GetComponentInParent<SectorController>();
         mpId = MpSync.Register(this); // 재접속이면 여기서 곧바로 서버 상태가 적용된다 — 위 초기화가 먼저여야 한다
     }
 
@@ -140,11 +145,16 @@ public class EnergyBall : MonoBehaviour, IInteractionProvider, IMpSynced, IMpEve
         });
     }
 
+    // 이 볼이 놓인 포탈 구역(맵4 S6 섹터). 든 몸이 이 구역을 벗어나면 볼을 원래 자리로 돌린다 — 볼을 들고 나가 버리면
+    // 구역에 남은 사람이 못 쓰고, 밖에선 놓을 면도 없다(2026-12-05 요청). 섹터가 없는 씬(SampleScene)은 해당 없음.
+    private SectorController zone;
+
     private void Update()
     {
         // [멀티] 든 채 접속이 끊기면 내려놓기가 오지 않는다 — 서버가 원래 자리로 돌린다
         if (State == BallState.Carried && MpSync.IsServer && MpSync.MoverById((uint)(mpOwner - 1f)) == null)
             MpSetState(BallState.Ground, 0f);
+        if (State == BallState.Carried && zone != null) ReturnIfCarriedOutside();
         if (State != BallState.Ground) return;
 
         float y = groundPosition.y + Mathf.Sin(Time.time * bobSpeed) * bobHeight;
@@ -164,6 +174,20 @@ public class EnergyBall : MonoBehaviour, IInteractionProvider, IMpSynced, IMpEve
 
         nearbyReceiver = receiver;
         nearbySeenTime = Time.time;
+    }
+
+    private void ReturnIfCarriedOutside()
+    {
+        if (MpSync.Active)
+        {
+            if (!MpSync.IsServer) return; // 서버가 판정한다 — 남의 몸 위치도 서버 화면 기준
+            PlayerMover m = MpSync.MoverById((uint)(mpOwner - 1f));
+            if (m != null && !PlayerEnergyReceiver.InsideSector(zone, m.transform.position)) MpSetState(BallState.Ground, 0f);
+            return;
+        }
+        if (Owner == null || PlayerEnergyReceiver.InsideSector(zone, Owner.transform.position)) return;
+        Owner.MpDrop(this); // 손에서 내려놓기(싱글도 같은 함수)
+        SetGround(originPosition);
     }
 
     public void SetCarried(PlayerEnergyReceiver owner)
