@@ -1074,6 +1074,59 @@ public class MpSmoke : MonoBehaviour
         yield return Barrier("tm-end", slot);
     }
 
+    // ESC "대기 화면으로 돌아가기"(2026-12-05): 방장이 누르면 전원이 세션을 유지한 채 대기 화면으로 → 슬롯 유지·준비 해제·기믹 상태 비움 →
+    // 같은 맵으로 다시 시작 → 다시 돌아온 뒤 대기 화면에서 나간 사람 자리가 빈다. 맵 0~3 각각 tl.ps1로 돈다.
+    IEnumerator CheckReturnToLobby(MpLobby L, MpNet mp, int slot, bool host, int map, string path)
+    {
+        Check(PauseMenuController.OnReturnToLobby != null && PauseMenuController.ReturnToLobbyAllowed == host, $"맵{map + 1} ESC 대기 화면 버튼 (방장만={PauseMenuController.ReturnToLobbyAllowed})");
+        yield return Barrier("tl-go", slot);
+        if (host) PauseMenuController.OnReturnToLobby();
+        yield return LobbyAgain(L, mp, slot, map, "1차");
+
+        L.SetReadyRpc(true);
+        if (host)
+        {
+            yield return Until(() => L.CanStart, 60f);
+            Check(L.CanStart, "대기 화면에서 다시 3명 준비");
+            L.StartRpc();
+        }
+        yield return Until(() => Active == path && NetProtoRunner.LocalPlayer != null, 90f);
+        Check(Active == path && NetProtoRunner.LocalPlayer != null, $"맵{map + 1} 대기 화면에서 다시 시작 → 내 도형 스폰");
+        yield return new WaitForSecondsRealtime(6f);
+        Check(FindObjectsByType<NetProtoPlayer>(FindObjectsSortMode.None).Length == 3, "다시 시작 후 네트워크 도형 3개");
+        if (map == 3) Check(FindFirstObjectByType<Map4Director>().LoadedSectorCount == 8, "다시 시작 후 맵4 섹터 8개 로드");
+        FlushErrors("대기 화면 후 재시작 맵" + (map + 1));
+
+        yield return Barrier("tl-go2", slot);
+        if (host) PauseMenuController.OnReturnToLobby();
+        yield return LobbyAgain(L, mp, slot, map, "2차");
+        if (slot == 2)
+        {
+            var leave = mp.Leave(null);
+            yield return Until(() => leave.IsCompleted, 20f);
+        }
+        else
+        {
+            yield return Until(() => L.Owners[2] == MpLobby.Empty, 20f);
+            Check(L.Owners[2] == MpLobby.Empty, "대기 화면에서 나간 사람 자리 비움");
+        }
+    }
+
+    IEnumerator LobbyAgain(MpLobby L, MpNet mp, int slot, int map, string tag)
+    {
+        yield return Until(() => SceneManager.GetActiveScene().name == MpNet.HomeScene && FindFirstObjectByType<MpMenu>() != null, 30f);
+        // 대기 화면 이동 RPC가 서버 상태(NetworkVariable/List) 변경보다 먼저 도착할 수 있다 — 상태가 따라올 때까지 잠깐 기다린다
+        yield return Until(() => !L.Started.Value && !L.Ready[slot] && L.SyncVals.Count == 0 && L.PoseVals.Count == 0, 5f);
+        var menu = FindFirstObjectByType<MpMenu>();
+        string view = menu != null ? typeof(MpMenu).GetField("v", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(menu).ToString() : "없음";
+        Check(view == "Lobby" && mp.Session != null, $"{tag} 대기 화면 복귀·세션 유지 (화면 {view})");
+        Check(L.Owners[slot] == mp.NM.LocalClientId && !L.Ready[slot] && !L.Started.Value && L.Map.Value == map, $"{tag} 슬롯 유지·준비 해제·맵 유지");
+        Check(L.SyncVals.Count == 0 && L.PoseVals.Count == 0 && !L.Cleared.Value, $"{tag} 기믹 상태 비움 (값 {L.SyncVals.Count}, 자세 {L.PoseVals.Count})");
+        Check(FindObjectsByType<NetProtoPlayer>(FindObjectsSortMode.None).Length == 0, $"{tag} 도형 내려감");
+        Check(PauseMenuController.OnReturnToLobby == null && PauseMenuController.OnLeaveToMain == null && Time.timeScale == 1f && !InputGate.Blocked, $"{tag} 훅 해제·시간·입력 정상");
+        Check(SceneManager.sceneCount == 1, $"{tag} 맵 씬 모두 내려감 ({SceneManager.sceneCount})");
+    }
+
     IEnumerator BackHome(string how)
     {
         yield return Until(() => SceneManager.GetActiveScene().name == MpNet.HomeScene, 30f);
@@ -1248,7 +1301,8 @@ public class MpSmoke : MonoBehaviour
                 Check(iso.Current == IsolationRescueController.State.Idle, $"맵4 안쪽 도형이 방을 떠나면 격리 준비 취소 ({iso.Current})");
             }
         }
-        if (args.Contains("-crash")) yield return CheckCrash(L, slot);
+        if (args.Contains("-tolobby")) yield return CheckReturnToLobby(L, mp, slot, host, map, path);
+        else if (args.Contains("-crash")) yield return CheckCrash(L, slot);
         else if (map == 1) yield return CheckKitchenMp(L, slot);
         else if (map == 2) yield return CheckToyWorldMp(L, slot);
         else if (map == 3 && args.Contains("-rejoin")) yield return CheckLabRejoinMp(slot);
@@ -1257,7 +1311,7 @@ public class MpSmoke : MonoBehaviour
         else if (args.Contains("-rejointeam")) { yield return CheckRejoinTeamCheckpoint(slot); }
         else if (args.Contains("-rejoin")) { yield return CheckRejoinCheckpoint(slot); }
         else { yield return CheckScaleResetMp(L, slot, host, map); yield return CheckCoopPlatformMp(slot, host); }
-        if (!args.Contains("-crash") && !args.Contains("-rejoin") && !args.Contains("-rejointeam") && !args.Contains("-isospread")) { yield return CheckThreadAnchorMp(slot); yield return CheckQaParticipantMp(slot); }
+        if (!args.Contains("-tolobby") && !args.Contains("-crash") && !args.Contains("-rejoin") && !args.Contains("-rejointeam") && !args.Contains("-isospread")) { yield return CheckThreadAnchorMp(slot); yield return CheckQaParticipantMp(slot); }
         FlushErrors("멀티 맵" + (map + 1));
         yield return new WaitForSecondsRealtime(host ? 8f : 2f);
         var leave = mp.Leave(null);

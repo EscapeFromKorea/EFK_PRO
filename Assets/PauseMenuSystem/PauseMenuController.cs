@@ -15,6 +15,9 @@ public class PauseMenuController : MonoBehaviour
 
     // 메인 화면으로 나가는 동작. 설정되면 "메인화면으로 나가기"가 켜진다(PRD S-03). 싱글은 MpMenu, 멀티는 MpGame이 건다.
     public static System.Action OnLeaveToMain;
+    /// <summary>멀티 맵 안에서만 걸린다: "대기 화면으로 돌아가기"(MpGame). 방장만 누를 수 있고 참가자는 비활성으로 보인다(2026-12-05 결정).</summary>
+    public static System.Action OnReturnToLobby;
+    public static bool ReturnToLobbyAllowed;
 
     enum State { Closed, Main, Settings }
     State _state = State.Closed;
@@ -213,15 +216,23 @@ public class PauseMenuController : MonoBehaviour
 
     void DrawMain(float W, float H)
     {
-        var r = new Rect((W - 520) / 2, (H - 550) / 2, 520, 550);
+        bool lobbyRow = OnReturnToLobby != null;
+        float extra = lobbyRow ? 90 : 0;
+        var r = new Rect((W - 520) / 2, (H - 550 - extra) / 2, 520, 550 + extra);
         GUI.Box(r, GUIContent.none, _box);
         GUI.Label(new Rect(r.x, r.y + 20, r.width, 60), "일시정지", _title);
         if (GUI.Button(new Rect(r.x + 60, r.y + 110, 400, 70), "돌아가기", _button)) Close();
         if (GUI.Button(new Rect(r.x + 60, r.y + 200, 400, 70), "설정", _button)) { _state = State.Settings; _scroll = Vector2.zero; }
+        if (lobbyRow)
+        {
+            GUI.enabled = ReturnToLobbyAllowed;
+            if (GUI.Button(new Rect(r.x + 60, r.y + 290, 400, 70), ReturnToLobbyAllowed ? "대기 화면으로 돌아가기" : "대기 화면으로 (방장만)", _button)) { Close(); OnReturnToLobby(); }
+            GUI.enabled = true;
+        }
         GUI.enabled = OnLeaveToMain != null; // 멀티플레이 홈 화면이 훅을 걸었을 때만 켜진다(S-03).
-        if (GUI.Button(new Rect(r.x + 60, r.y + 290, 400, 70), OnLeaveToMain != null ? "메인화면으로 나가기" : "메인화면으로 나가기 (준비 중)", _button)) { Close(); OnLeaveToMain(); }
+        if (GUI.Button(new Rect(r.x + 60, r.y + 290 + extra, 400, 70), OnLeaveToMain != null ? "메인화면으로 나가기" : "메인화면으로 나가기 (준비 중)", _button)) { Close(); OnLeaveToMain(); }
         GUI.enabled = true;
-        if (GUI.Button(new Rect(r.x + 60, r.y + 380, 400, 70), "게임 종료하기", _button)) QuitGame();
+        if (GUI.Button(new Rect(r.x + 60, r.y + 380 + extra, 400, 70), "게임 종료하기", _button)) QuitGame();
     }
 
     public static void QuitGame()

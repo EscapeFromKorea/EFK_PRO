@@ -194,7 +194,7 @@ public class MpLobby : NetworkBehaviour
         Round.OnValueChanged += (_, now) => { if (now > 0) MpGame.Begin(this); };
         PoseVals.OnListChanged += e => { if (!IsServer && (e.Type == NetworkListEvent<MpPose>.EventType.Add || e.Type == NetworkListEvent<MpPose>.EventType.Value || e.Type == NetworkListEvent<MpPose>.EventType.Insert)) { ApplyPoseInOrder(e.Value); } };
         SyncVals.OnListChanged += e => { if (!IsServer && (e.Type == NetworkListEvent<MpVal>.EventType.Add || e.Type == NetworkListEvent<MpVal>.EventType.Value || e.Type == NetworkListEvent<MpVal>.EventType.Insert)) { MpSync.Apply(e.Value); } };
-        if (!IsServer && Round.Value > 0) MpGame.Begin(this, lateJoin: true); // 이미 시작된 판에 들어옴(재접속)
+        if (!IsServer && Started.Value && Round.Value > 0) MpGame.Begin(this, lateJoin: true); // 이미 시작된 판에 들어옴(재접속). 대기 화면으로 돌아온 방(Started=false)은 로비로
     }
 
     public override void OnNetworkDespawn() { if (I == this) I = null; }
@@ -313,12 +313,37 @@ public class MpLobby : NetworkBehaviour
         Round.Value++;
     }
 
+    /// <summary>ESC 메뉴 "대기 화면으로 돌아가기"(방장만, 2026-12-05). 도형을 내리고 기믹 상태를 지운 뒤 판을 끝내고 전원을 대기 화면으로 보낸다.
+    /// 맵 선택은 방금 맵 그대로, 도형 슬롯은 유지하고 준비만 푼다. Round는 올리지 않는다(올리면 전원이 맵을 다시 로드한다) — 다음 시작이 올린다.
+    /// 끊겨서 예약으로 남아 있던 슬롯과 재접속 토큰은 비운다(대기 화면에선 재접속 예약이 없다).</summary>
+    [Rpc(SendTo.Server)]
+    public void ReturnToLobbyRpc(RpcParams p = default)
+    {
+        if (p.Receive.SenderClientId != NetworkManager.ServerClientId || !Started.Value) return;
+        foreach (var s in shapes) if (s != null && s.IsSpawned) s.Despawn(true);
+        shapes.Clear();
+        loaded.Clear();
+        ServerSyncClear();
+        Cleared.Value = false;
+        for (int i = 0; i < 3; i++)
+        {
+            tokenBySlot[i] = null;
+            if (Owners[i] != Empty && !Connected(Owners[i])) Owners[i] = Empty;
+            Ready[i] = false;
+        }
+        Started.Value = false;
+        ToLobbyRpc();
+    }
+
+    [Rpc(SendTo.Everyone, InvokePermission = RpcInvokePermission.Server)]
+    void ToLobbyRpc() => MpGame.ReturnToLobby();
+
     // 맵을 다 불러온 쪽이 알린다 → 3명이 다 불러오면 서버가 도형을 스폰(스폰 위치가 맵 로드에 의존하므로)
     [Rpc(SendTo.Server)]
     public void LoadedRpc(RpcParams p = default)
     {
         ulong who = p.Receive.SenderClientId;
-        if (!loaded.Add(who)) return;
+        if (!Started.Value || !loaded.Add(who)) return; // 대기 화면으로 돌아간 뒤 늦게 도착한 알림은 버린다
         if (shapes.Count > 0) { int mine = SlotOf(who); if (mine >= 0) SpawnShape(mine); return; } // 재접속·늦은 합류: 내 슬롯 도형만
         TrySpawnAll();
     }

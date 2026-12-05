@@ -37,6 +37,21 @@ public static class MpGame
         MpNet.I.StartCoroutine(Run(lobby));
     }
 
+    /// <summary>[전원] 방이 대기 화면으로 돌아갔다(MpLobby.ReturnToLobbyRpc). 세션은 유지한 채 홈 씬을 열고 대기 화면을 바로 띄운다.
+    /// 맵을 불러오는 중이면 다 불러온 뒤 간다(안 그러면 나중에 도착한 맵에 갇힌다 — Leave와 같은 이유).</summary>
+    public static void ReturnToLobby() => MpNet.I.StartCoroutine(ToLobby());
+
+    static IEnumerator ToLobby()
+    {
+        while (Loading) yield return null;
+        PauseMenuController.OnLeaveToMain = null;
+        PauseMenuController.OnReturnToLobby = null;
+        LevelManager.OnClearOverride = null;
+        NetProtoRunner.MapMode = false;
+        MpMenu.ResumeLobby = true;
+        SceneManager.LoadScene(MpNet.HomeScene); // 맵의 MpClearPanel·MpCamera와 맵4 섹터는 씬과 함께 내려간다(남은 섹터는 MpMenu가 내린다)
+    }
+
     public static bool TrySpawnPoint(ulong clientId, out Vector3 pos)
     {
         pos = default;
@@ -68,7 +83,7 @@ public static class MpGame
         var director = Object.FindFirstObjectByType<Map4Director>();
         if (director != null)
             while (movers.Any(m => m != null && m.TryGetComponent(out Rigidbody rb) && !rb.useGravity)) yield return null;
-        if (lobby == null || !lobby.IsSpawned || lobby.Round.Value != round) yield break; // 기다리는 사이 방을 나갔거나 다음 맵으로 넘어갔다
+        if (lobby == null || !lobby.IsSpawned || lobby.Round.Value != round || !lobby.Started.Value) yield break; // 기다리는 사이 방을 나갔거나 다음 맵으로 넘어갔거나 대기 화면으로 돌아갔다
         for (int i = 0; i < 3; i++) { spawnBySlot[i] = null; profileBySlot[i] = null; }
         foreach (var m in movers)
             if (m.TryGetComponent(out PlayerShapeIdentity id))
@@ -90,6 +105,8 @@ public static class MpGame
         foreach (var pl in Object.FindObjectsByType<NetProtoPlayer>(FindObjectsSortMode.None))
             if (!pl.IsOwner && pl.TryGetComponent(out PlayerMover pm)) pm.SetControlled(false);
         PauseMenuController.OnLeaveToMain = () => _ = MpNet.I.Leave(null); // S-03: ESC 메뉴 "메인화면으로 나가기" = 세션 종료 후 홈
+        PauseMenuController.OnReturnToLobby = () => { if (MpLobby.I != null) MpLobby.I.ReturnToLobbyRpc(); }; // 방장만 켜진다(서버도 확인)
+        PauseMenuController.ReturnToLobbyAllowed = lobby.IsServer;
         LevelManager.OnClearOverride = () => { if (MpLobby.I != null) MpLobby.I.ServerClear(); }; // S-01: 클리어는 호스트만 확정
         new GameObject("MpClearPanel").AddComponent<MpClearPanel>();
         NetProtoRunner.MapMode = true;
