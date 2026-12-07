@@ -11,13 +11,18 @@ public class MpMenu : MonoBehaviour
     V v = V.Home;
     string code = "", msg, busyText;
     PauseMenuController pause;
+    /// <summary>판 도중 대기 화면으로 돌아왔다(MpGame.ReturnToLobby) — 홈 대신 대기 화면을 연다.</summary>
+    public static bool ResumeLobby;
 
     void Start()
     {
         pause = FindFirstObjectByType<PauseMenuController>();
         PauseMenuController.OnLeaveToMain = null; // 메인 화면에서는 "메인화면으로 나가기"가 필요 없다
+        PauseMenuController.OnReturnToLobby = null;
         LevelManager.OnClearOverride = null;      // 멀티를 끝내고 돌아왔다 — 이제부터의 클리어는 싱글 규칙이다
         msg = MpNet.Message; MpNet.Message = null; // H-04: 오류로 돌아왔으면 메시지 표시
+        if (ResumeLobby && MpNet.I != null && MpNet.I.Session != null) v = V.Lobby;
+        ResumeLobby = false;
     }
 
     // 시작 전 로비는 홈 씬 위라 Leave가 씬을 다시 불러오지 않는다 — 세션이 없어졌으면(나가기·방장 이탈·끊김) 멀티 화면으로 되돌린다.

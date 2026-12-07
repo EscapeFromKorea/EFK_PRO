@@ -75,6 +75,7 @@ public class Map4Director : MonoBehaviour
 
     void Awake()
     {
+        EnsureThreadGimmicks();
         foreach (PlayerMover mover in Object.FindObjectsByType<PlayerMover>(FindObjectsSortMode.None))
         {
             if (mover.TryGetComponent<Unity.Netcode.NetworkObject>(out _)) continue; // [멀티] 재접속 때 먼저 와 있는 네트워크 도형은 씬 도형이 아니다
@@ -95,6 +96,7 @@ public class Map4Director : MonoBehaviour
     private IEnumerator RunStartup()
     {
         yield return LoadAllSectors();
+        BlockBridgePinBranches();
 
         bool ok = SpawnPlayersAt(spawnSectorId, masterPlayerBodies, out int overlapCount);
         if (!ok)
@@ -128,6 +130,25 @@ public class Map4Director : MonoBehaviour
             }
             yield return op;
         }
+    }
+
+    /// <summary>맵4에서도 세모 벽 타기·핀(ThreadPinPlacer)과 실 매달리기(DreamThreadController)를 쓴다(2026-12-05 결정).
+    /// 섹터 씬은 Map4SceneBuilder가 다시 만들 수 있어 씬에 두지 않고 여기서 붙인다. Director의 자식으로 만들어
+    /// 멀티 동기화 ID(씬 경로 해시)가 모든 PC에서 같다. 값은 맵1·맵3 씬과 같은 기본값.</summary>
+    private void EnsureThreadGimmicks()
+    {
+        if (Object.FindFirstObjectByType<DreamThreadController>() != null) return;
+        var go = new GameObject("Map4_ThreadGimmicks (auto)");
+        go.transform.SetParent(transform, false); // AddComponent(=Awake·등록) 전에 부모를 정해야 ID가 고정된다
+        go.AddComponent<DreamThreadController>();
+        go.AddComponent<ThreadPinPlacer>();
+    }
+
+    /// <summary>점프맵 줄다리에서 핀으로 새 길(가지 경간)이 생기는 것을 막는다(2026-12-05 결정). 기본 경간은 그대로.</summary>
+    private static void BlockBridgePinBranches()
+    {
+        foreach (ThreadBridge b in Object.FindObjectsByType<ThreadBridge>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            if (b.gameObject.scene.name.StartsWith("Map4_")) b.allowPinBranches = false;
     }
 
     private static string[] DefaultNames()

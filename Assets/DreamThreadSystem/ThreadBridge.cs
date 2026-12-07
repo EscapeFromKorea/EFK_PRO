@@ -45,6 +45,9 @@ using UnityEngine;
 [RequireComponent(typeof(LineRenderer))]
 public class ThreadBridge : MonoBehaviour
 {
+    [Tooltip("끄면 세모가 박은 핀으로 가지 경간(새 길)이 생기지 않는다. 맵4 S3 점프맵 줄다리는 Map4Director가 끈다(2026-12-05 결정 — 핀으로 지름길 금지).")]
+    public bool allowPinBranches = true;
+
     [Header("양 끝 고리")]
     [Tooltip("줄다리의 양 끝 고리. 비워 둔 쪽만 세모가 박은 핀으로 채워진다.\n" +
              "· 둘 다 지정 = 고정 줄다리(레벨 배치용)\n" +
@@ -247,6 +250,8 @@ public class ThreadBridge : MonoBehaviour
 
         lastFailReason = null;
         into.Add(new Pair { a = a, b = b });
+
+        if (!allowPinBranches) return;
 
         // 가지: 기본 경간에 안 쓰인 핀을 양 끝 중 가까운 쪽에서 뻗되, **한 끝점당 하나만** 뻗는다.
         // 한 끝점에 핀 두 개를 박았을 때 둘 다 이어지면 같은 자리에서 실이 두 갈래로 갈라져 나가

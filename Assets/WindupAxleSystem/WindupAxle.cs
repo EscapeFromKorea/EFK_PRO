@@ -157,8 +157,9 @@ public class WindupAxle : MonoBehaviour, IMpSynced, IMpEventSink
 
     private float wheelAccum;
 
-    // 휠은 눈금을 쌓았다가 wheelUnitsPerWind에 닿으면 한 번 감는다. 쿨다운 중 거절되면 쌓인 채로 다음 프레임에
-    // 다시 시도한다. 방향이 바뀌거나 범위를 벗어나면 비운다.
+    // 휠은 눈금을 쌓았다가 wheelUnitsPerWind에 닿으면 한 번 감는다. 쌓이는 양은 감기 1회분이 상한이고, 쿨다운 중 입력은 버린다 —
+    // 예전엔 상한 없이 쌓아 두고 쿨다운마다 1회씩 꺼내 써서, 휠을 한 번 세게(맥 트랙패드 관성 스크롤) 굴리면 몇 초 동안 저절로
+    // 감겼다(2026-12-03 플레이테스트). 방향이 바뀌거나 범위를 벗어나면 비운다.
     private void Update()
     {
         PlayerMover p = InteractionController.Controlled;
@@ -170,17 +171,20 @@ public class WindupAxle : MonoBehaviour, IMpSynced, IMpEventSink
             return;
         }
 
-        float scroll = Input.GetAxis("Mouse ScrollWheel");
-        if (scroll != 0f)
-        {
-            if (Mathf.Sign(scroll) != Mathf.Sign(wheelAccum)) wheelAccum = 0f;
-            wheelAccum += scroll; // 위로 굴림 = +
-        }
-
+        InteractionController.ShowHint("[마우스 휠] 태엽 감기 (위·아래로 방향 선택)");
         float unit = Mathf.Max(0.01f, wheelUnitsPerWind);
-        if (Mathf.Abs(wheelAccum) >= unit &&
-            ApplyRotation(Mathf.Sign(wheelAccum) * unit))
-            wheelAccum -= Mathf.Sign(wheelAccum) * unit;
+        wheelAccum = AccumulateWheel(wheelAccum, WheelInput.Delta(), unit, Time.time < nextCrankSwingTime);
+        if (Mathf.Abs(wheelAccum) >= unit && ApplyRotation(Mathf.Sign(wheelAccum) * unit))
+            wheelAccum = 0f;
+    }
+
+    /// <summary>휠 누적 규칙(순수 함수): 쿨다운 중이면 0, 방향이 바뀌면 새로 시작, 크기는 감기 1회분(unit)이 상한.</summary>
+    public static float AccumulateWheel(float accum, float scroll, float unit, bool coolingDown)
+    {
+        if (coolingDown) return 0f;
+        if (scroll == 0f) return accum;
+        if (Mathf.Sign(scroll) != Mathf.Sign(accum)) accum = 0f;
+        return Mathf.Clamp(accum + scroll, -unit, unit); // 위로 굴림 = +
     }
 
     void FixedUpdate()
@@ -270,6 +274,14 @@ public class WindupAxle : MonoBehaviour, IMpSynced, IMpEventSink
         float drainedSign = Drain(-1f, 1f, 0f, 0.1f);
         if (drainedSign >= 0f)
             failures.Add("음수 저장량의 방전이 부호를 보존하지 못했다");
+
+        // 휠 누적: 한 번에 크게 굴려도 감기 1회분까지만 쌓이고, 쿨다운 중 입력은 버린다(2026-12-05).
+        if (AccumulateWheel(0f, 5f, 1f, false) != 1f)
+            failures.Add("큰 휠 입력이 감기 1회분을 넘어 쌓였다");
+        if (AccumulateWheel(0.5f, 0.3f, 1f, true) != 0f)
+            failures.Add("쿨다운 중 휠 입력이 쌓였다");
+        if (AccumulateWheel(0.5f, -0.2f, 1f, false) != -0.2f)
+            failures.Add("방향이 바뀐 휠 입력이 이전 누적을 지우지 않았다");
 
         return failures.Count == 0 ? "OK" : string.Join("\n", failures);
     }

@@ -400,8 +400,8 @@ namespace Map2KitchenDraft
             panelPixel.Apply();
             panelPixel.hideFlags = HideFlags.HideAndDontSave;
 
-            Font koreanFont = null;
-            string[] installedFonts = Font.GetOSInstalledFontNames();
+            Font koreanFont = GameFont.Korean; // 프로젝트 포함 글꼴(Pretendard) — 맑은 고딕은 윈도우 전용이라 맥에서 못 찾았다
+            string[] installedFonts = koreanFont != null ? new string[0] : Font.GetOSInstalledFontNames();
             for (int i = 0; i < installedFonts.Length; i++)
             {
                 if (!installedFonts[i].Contains("Malgun Gothic") &&
