@@ -609,6 +609,32 @@ public class MpSmoke : MonoBehaviour
         var cubeBody = FindObjectsByType<NetProtoPlayer>(FindObjectsSortMode.None).First(b => b.OwnerClientId == L.Owners[1]);
         if (slot != 1) Check(cubeBody.GetComponent<PlayerRollModeReceiver>() == null, "맵3 포탈이 남의 몸을 건드리지 않음");
 
+        // 기차 마당 동쪽 지름길 발판(2026-12-20): 슬롯 2가 동쪽 시작 구역에 도착하면 두 발판이 전원에게 서서히 켜지고,
+        // 슬롯 1(참가자)이 동→서, 슬롯 0(방장)이 서→동 발판을 밟으면 각자 반대편 안전점으로 건너간다. 팀 체크포인트는 그대로.
+        var toWest = GameObject.Find("TRG_TrainEast_ReturnPad").GetComponent<ToyWorldShortcutPad>();
+        var toEast = GameObject.Find("TRG_TrainEast_ShortcutPad").GetComponent<ToyWorldShortcutPad>();
+        var eastStart = GameObject.Find("CP_TrainEast_Start").GetComponent<RespawnZone>();
+        Check(!toWest.IsUnlocked && !toEast.IsUnlocked && !toWest.visual.activeSelf, "맵3 지름길 발판은 도착 전에 잠김·숨김");
+        yield return Barrier("shortcut-a", slot);
+        if (slot == 2) Put(me, eastStart.GetComponent<Collider>().bounds.center);
+        yield return Until(() => toWest.IsUnlocked && toEast.IsUnlocked, 12f);
+        Check(toWest.IsUnlocked && toEast.IsUnlocked && toWest.visual.activeSelf && toEast.visual.activeSelf, $"맵3 지름길 발판 켜짐 공유 (슬롯 {slot})");
+        yield return new WaitForSecondsRealtime(toWest.fadeInSeconds + 0.5f);
+        Check(!toWest.IsFading && !toEast.IsFading, $"맵3 지름길 발판 나타나는 연출 종료 (슬롯 {slot})");
+        yield return Barrier("shortcut-b", slot);
+        if (slot == 1) Put(me, toWest.transform.position);
+        if (slot == 0) Put(me, toEast.transform.position);
+        if (slot < 2)
+        {
+            var landing = slot == 1 ? new Vector3(30f, 0f, 14.5f) : new Vector3(71.5f, 0f, 22f);
+            yield return Until(() => new Vector2(me.position.x - landing.x, me.position.z - landing.z).magnitude < 3f, 12f);
+            Check(new Vector2(me.position.x - landing.x, me.position.z - landing.z).magnitude < 3f && me.position.y < landing.y + 3f,
+                $"맵3 {(slot == 1 ? "참가자 동→서" : "방장 서→동")} 지름길 이동 (위치 {me.position:F1})");
+        }
+        yield return new WaitForSecondsRealtime(2f);
+        Check(RespawnZone.Active == eastStart, $"맵3 지름길이 팀 체크포인트를 바꾸지 않음 (활성 {(RespawnZone.Active != null ? RespawnZone.Active.name : "없음")}, 슬롯 {slot})");
+        yield return Barrier("shortcut-c", slot);
+
         // 부품 수집 → 설치 → 활성화 → 출구
         foreach (var it in items) if ((int)it.itemType == slot) Put(me, it.GetComponent<Collider>().bounds.center);
         yield return Until(() => d.AllItemsCollected, 20f);
