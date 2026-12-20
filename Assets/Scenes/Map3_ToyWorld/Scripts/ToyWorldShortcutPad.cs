@@ -39,7 +39,7 @@ public sealed class ToyWorldShortcutPad : MonoBehaviour, IMpSynced
     private uint syncId;
     private bool started;
     private Vector3 spinnerHome;
-    private readonly Collider[] hits = new Collider[16];
+    private readonly Collider[] hits = new Collider[64]; // 구역 안 정적 충돌체(바닥·체크포인트 볼륨 등)가 많아도 플레이어가 잘리지 않게 넉넉히
     private readonly Dictionary<PlayerMover, float> readyAt = new Dictionary<PlayerMover, float>();
 
     private void Awake()
