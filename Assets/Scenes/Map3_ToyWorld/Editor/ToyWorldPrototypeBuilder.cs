@@ -621,7 +621,7 @@ public static class ToyWorldPrototypeBuilder
         // 정육면체 전용 이동판(정육면체 기본 크기 1×1 발판): 강둑 동쪽 끝(윗면 0) → 공중 도착점(윗면 5).
         // 2026-11-30 플레이테스트 2차: 벽 2를 x+10(서면 137)으로 밀고, 도착점은 레일 2 끝(119,23)과 벽 2 서면의 중간.
         // 2026-12-01: 정사면체가 벽 1 위 스위치를 밟고 있는 동안만 도착점 쪽으로 가고, 떼면 선다.
-        // 10초 동안 안 밟으면 속도 2로 출발점에 돌아간다. 탑승 조건 없음, 동승도 막지 않는다(사용자 결정).
+        // 20초(2026-12-20: 10→20) 동안 안 밟으면 속도 2로 출발점에 돌아간다. 탑승 조건 없음, 동승도 막지 않는다(사용자 결정).
         GameObject switchRoot = new GameObject("TRG_TrainEast_TetraOnWall1");
         switchRoot.transform.SetParent(area, false);
         switchRoot.transform.position = new Vector3(102.5f, 5.4f, 18.5f);
@@ -649,7 +649,7 @@ public static class ToyWorldPrototypeBuilder
         platform.destination = new Vector3(128f, 4.7f, 23.5f);
         platform.holdToMove = true;
         platform.speed = 3f;
-        platform.idleReturnDelay = 10f;
+        platform.idleReturnDelay = 20f;
         platform.returnSpeed = 2f;
 
         // 벽 1 위 체크포인트는 2026-11-30 플레이테스트 후 뺐다(재생성 시 옛 것은 RebuildTrainYardEastInOpenScene이 지운다).
@@ -670,6 +670,83 @@ public static class ToyWorldPrototypeBuilder
         RainbowBridgeSwitch bridge = pad.AddComponent<RainbowBridgeSwitch>();
         bridge.targetObjects = segments;
         bridge.activatorRequiresHold = true;
+
+        BuildTrainEastShortcutPads(area);
+    }
+
+    // 지름길 발판(2026-12-20): 동쪽 강둑에서 서쪽으로 돌아갈 길이 없어서(되감는 태엽이 서쪽에만 있다) 동→서 발판을 두고,
+    // 같은 방식의 서→동 발판도 둔다. 둘 다 동쪽 시작 체크포인트 구역(CP_TrainEast_Start)에 누가 처음 들어오면
+    // 서서히 나타나고, 밟은 사람만 반대편 안전점으로 건너간다. 이동은 구간 복귀(SectionSafePoint)라 팀 체크포인트를
+    // 바꾸지 않는다. 서→동 발판은 동쪽에 누가 먼저 도착해야 나타나므로 첫 카트 퍼즐을 아무도 풀지 않은 채로는 쓸 수 없다.
+    internal static void BuildTrainEastShortcutPads(Transform area)
+    {
+        // 안전점은 바닥 높이(0). 동→서는 서쪽 태엽(31,0,10) 동쪽 약 5 — 레일 침대(x 35 이상)와 짐 블록(z 20)을 피한다.
+        // 서→동은 동쪽 강둑 중간(z 22) — 태엽 B(77,0,19)의 휠 범위·시작 체크포인트(z 14~18)·CP_TrainYard(z 28~)와 겹치지 않는다.
+        SectionSafePoint west = TrainEastSafePoint("SAFE_TrainEast_ReturnWest", area, new Vector3(30f, 0f, 14.5f), "CH3_TrainEastReturn");
+        SectionSafePoint east = TrainEastSafePoint("SAFE_TrainEast_ShortcutEast", area, new Vector3(71.5f, 0f, 22f), "CH3_TrainEastShortcut");
+        TrainEastShortcutPad("TRG_TrainEast_ReturnPad", area, new Vector3(68.5f, 0f, 16f), Vector3.left, west);
+        TrainEastShortcutPad("TRG_TrainEast_ShortcutPad", area, new Vector3(36f, 0f, 22f), Vector3.right, east);
+    }
+
+    private static SectionSafePoint TrainEastSafePoint(string name, Transform area, Vector3 position, string sectionId)
+    {
+        GameObject safe = new GameObject(name);
+        safe.transform.SetParent(area, false);
+        safe.transform.position = position;
+        SectionSafePoint point = safe.AddComponent<SectionSafePoint>();
+        point.sectionId = sectionId;
+        return point;
+    }
+
+    // 겉모습: 장난감 태엽 메달 — 슬레이트 받침 + 금빛 톱니 + 상아색 중심판 + 가는 방향을 가리키는 산호색 화살표(>) + 떠서 도는 금별.
+    // 맵3 아트 키트의 기존 메시·머티리얼(Art/Meshes, Art/Materials/TWArt_*)을 그대로 읽는다(아트 패스를 다시 돌리지 않는다).
+    // 충돌체는 없다 — 밟힘은 루트의 트리거가 본다. 켜지기 전에는 visual 노드를 통째로 꺼 둔다.
+    private static void TrainEastShortcutPad(string name, Transform area, Vector3 floorPoint, Vector3 direction, SectionSafePoint destination)
+    {
+        GameObject padRoot = new GameObject(name);
+        padRoot.transform.SetParent(area, false);
+        padRoot.transform.position = floorPoint + Vector3.up * 0.6f;
+        BoxCollider padTrigger = padRoot.AddComponent<BoxCollider>();
+        padTrigger.size = new Vector3(2.4f, 1.2f, 2.4f);
+        padTrigger.isTrigger = true;
+
+        Transform visual = Node("VIS_" + name, padRoot.transform);
+        Quaternion facing = Quaternion.LookRotation(direction, Vector3.up);
+        ArtPart("Base", visual, floorPoint + new Vector3(0f, 0.07f, 0f), new Vector3(2.5f, 0.14f, 2.5f), "Slate", "FacetedCylinder");
+        ArtPart("Cog", visual, floorPoint + new Vector3(0f, 0.18f, 0f), new Vector3(2.15f, 0.1f, 2.15f), "Gold", "TwelveToothGear");
+        ArtPart("Center", visual, floorPoint + new Vector3(0f, 0.27f, 0f), new Vector3(1.3f, 0.12f, 1.3f), "Ivory", "FacetedCylinder");
+        // 화살표 ">" — 앞(direction)을 가리키는 두 팔. 팔 하나는 길이 0.7, 끝점에서 뒤쪽 대각선으로 뻗는다.
+        Vector3 tip = new Vector3(0f, 0f, 0.45f);
+        ArtPart("ArrowL", visual, floorPoint + facing * (tip + new Vector3(-0.175f, 0.38f, -0.175f)), new Vector3(0.7f, 0.07f, 0.2f),
+            "Coral", "BeveledBlock", facing * Quaternion.Euler(0f, 135f, 0f));
+        ArtPart("ArrowR", visual, floorPoint + facing * (tip + new Vector3(0.175f, 0.38f, -0.175f)), new Vector3(0.7f, 0.07f, 0.2f),
+            "Coral", "BeveledBlock", facing * Quaternion.Euler(0f, 45f, 0f));
+        Transform star = ArtPart("Star", visual, floorPoint + new Vector3(0f, 1.35f, 0f), new Vector3(0.6f, 0.6f, 0.12f), "Gold", "FivePointStar");
+
+        ToyWorldShortcutPad pad = padRoot.AddComponent<ToyWorldShortcutPad>();
+        pad.destination = destination;
+        pad.arrivalCenter = new Vector3(73f, 2f, 16f); // CP_TrainEast_Start 구역과 같은 자리·크기
+        pad.arrivalHalfSize = new Vector3(2f, 2f, 2f);
+        pad.visual = visual.gameObject;
+        pad.spinner = star;
+    }
+
+    private static Transform ArtPart(string name, Transform parent, Vector3 position, Vector3 size, string material, string mesh, Quaternion? rotation = null)
+    {
+        const string artFolder = "Assets/Scenes/Map3_ToyWorld/Art";
+        Mesh sharedMesh = AssetDatabase.LoadAssetAtPath<Mesh>(artFolder + "/Meshes/" + mesh + ".asset");
+        Material sharedMaterial = AssetDatabase.LoadAssetAtPath<Material>(artFolder + "/Materials/TWArt_" + material + ".mat");
+        if (sharedMesh == null || sharedMaterial == null) throw new InvalidOperationException("Missing Map3 art asset: " + mesh + " / " + material);
+        GameObject part = new GameObject(name);
+        part.transform.SetParent(parent, false);
+        part.transform.position = position;
+        part.transform.rotation = rotation ?? Quaternion.identity;
+        part.transform.localScale = size;
+        part.AddComponent<MeshFilter>().sharedMesh = sharedMesh;
+        MeshRenderer renderer = part.AddComponent<MeshRenderer>();
+        renderer.sharedMaterial = sharedMaterial;
+        renderer.receiveShadows = true;
+        return part.transform;
     }
 
     private static WindupAxle TrainEastAxle(string name, Transform parent, Vector3 position)
