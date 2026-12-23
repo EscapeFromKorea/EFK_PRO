@@ -79,6 +79,41 @@ public sealed class ToyWorldPlayModeSmokeProbe : MonoBehaviour
         foreach (PlayerMover player in FindObjectsByType<PlayerMover>(FindObjectsSortMode.None))
             if (player.name == "Player_Sphere") sphere = player;
         Require(sphere != null, "Existing sphere player missing.");
+        // 기차 마당 동쪽 지름길 발판 2개(동→서, 서→동): 도착 전엔 잠김·숨김 → 도착하면 서서히 나타남 → 밟으면 반대편 안전점, 팀 체크포인트는 그대로.
+        ToyWorldShortcutPad toWest = GameObject.Find("TRG_TrainEast_ReturnPad").GetComponent<ToyWorldShortcutPad>();
+        ToyWorldShortcutPad toEast = GameObject.Find("TRG_TrainEast_ShortcutPad").GetComponent<ToyWorldShortcutPad>();
+        RespawnController padRespawn = FindFirstObjectByType<RespawnController>();
+        RespawnZone eastStart = GameObject.Find("CP_TrainEast_Start").GetComponent<RespawnZone>();
+        foreach (ToyWorldShortcutPad pad in new[] { toWest, toEast })
+            Require(pad.destination != null && pad.visual != null && pad.spinner != null, "Shortcut pad is unwired: " + pad.name);
+        Place(sphere, toWest.transform.position);
+        yield return new WaitForSeconds(0.5f);
+        Require(!toWest.IsUnlocked && !toEast.IsUnlocked && sphere.GetComponent<Rigidbody>().position.x > 60f, "Locked shortcut pad moved the player (or unlocked early).");
+        Require(!toWest.visual.activeSelf && !toEast.visual.activeSelf, "Locked shortcut pad is visible.");
+        Place(sphere, eastStart.transform.position);
+        yield return new WaitForSeconds(0.4f);
+        Require(toWest.IsUnlocked && toEast.IsUnlocked && toWest.visual.activeSelf && toEast.visual.activeSelf, "First arrival at East start did not unlock both shortcut pads.");
+        Require(toWest.IsFading && toEast.IsFading, "Shortcut pads should fade in, not pop in.");
+        Require(RespawnZone.Active == eastStart, "East start checkpoint is not the active checkpoint.");
+        yield return new WaitForSeconds(toWest.fadeInSeconds + 0.3f);
+        Renderer padRenderer = toWest.visual.GetComponentInChildren<Renderer>();
+        Require(!toWest.IsFading && !toEast.IsFading && padRenderer.sharedMaterial.GetFloat("_Mode") == 0f,
+            "Shortcut pad fade did not restore the opaque shared materials.");
+        int padRespawnsBefore = padRespawn.RespawnCount;
+        Place(sphere, toWest.transform.position);
+        yield return new WaitForSeconds(2.5f);
+        Vector3 padLanded = sphere.GetComponent<Rigidbody>().position;
+        Require(Vector3.Distance(new Vector3(padLanded.x, 0f, padLanded.z), new Vector3(30f, 0f, 14.5f)) < 2f && padLanded.y < 2f,
+            "East->West pad did not bring the player to the west bank: " + padLanded);
+        Place(sphere, toEast.transform.position);
+        yield return new WaitForSeconds(2.5f);
+        padLanded = sphere.GetComponent<Rigidbody>().position;
+        Require(Vector3.Distance(new Vector3(padLanded.x, 0f, padLanded.z), new Vector3(71.5f, 0f, 22f)) < 2f && padLanded.y < 2f,
+            "West->East pad did not bring the player to the east bank: " + padLanded);
+        Require(RespawnZone.Active == eastStart, "Shortcut pads changed the team checkpoint.");
+        Require(padRespawn.RespawnCount == padRespawnsBefore + 2, "Each shortcut should be exactly one section respawn.");
+        Debug.Log("[ToyWorldPlaySmoke] PASS East<->West shortcut pads: locked -> fade-in on arrival -> both directions, checkpoint unchanged.");
+
         Require(PlayerControlSwitcher.ActiveTarget == sphere.transform && sphere.IsControlled,
             "Starting camera player and controlled player do not match.");
         Place(sphere, new Vector3(-1.5f, 0.1f, -50f));
@@ -122,17 +157,25 @@ public sealed class ToyWorldPlayModeSmokeProbe : MonoBehaviour
         Debug.Log("[ToyWorldPlaySmoke] PASS real pickup triggers, 2/3 locked and 3/3 physical door motion.");
 
         ToyWorldInstallSocket[] sockets = FindObjectsByType<ToyWorldInstallSocket>(FindObjectsSortMode.None);
+        // 설치 소켓은 "밟고 있는 동안" 켜지는 발판이다(2026-11-15 이후 설계): 순서 제한이 없고, 발에서 떼면 꺼지며,
+        // 셋이 동시에 눌리면 설치가 완료로 굳는다. 옛 점검(순서 강제·한 몸으로 차례 설치)은 이 설계와 맞지 않아 바꿨다.
+        PlayerMover[] bodies = FindObjectsByType<PlayerMover>(FindObjectsSortMode.None);
+        Require(bodies.Length == 3, "Install pad check needs all three shapes.");
         ToyWorldInstallSocket gear = Array.Find(sockets, s => s.itemType == ToyWorldRepairItemType.PowerGear);
         Place(sphere, gear.transform.position);
-        yield return new WaitForSeconds(0.2f);
-        Require(director.InstalledCount == 0, "Out-of-order install trigger accepted.");
+        yield return new WaitForSeconds(0.25f);
+        Require(director.InstalledCount == 1 && !director.IsInstalled(ToyWorldRepairItemType.WindUpSpring), "One pad should light only itself.");
+        Place(sphere, new Vector3(5f, 0.1f, -5f));
+        yield return new WaitForSeconds(0.25f);
+        Require(director.InstalledCount == 0, "Pad did not release when the body left.");
         for (int i = 0; i < 3; i++)
         {
             ToyWorldInstallSocket socket = Array.Find(sockets, s => (int)s.itemType == i);
-            Place(sphere, socket.transform.position);
-            yield return new WaitForSeconds(0.25f);
-            Require(director.InstalledCount == i + 1, "Install trigger failed at " + i);
+            Place(bodies[i], socket.transform.position);
         }
+        yield return new WaitForSeconds(0.4f);
+        Require(director.InstalledCount == 3 && director.AllItemsInstalled, "Three pads pressed together did not complete installation.");
+        Debug.Log("[ToyWorldPlaySmoke] PASS install pads: single press, release, and 3-body completion.");
         Place(sphere, new Vector3(4f, 0.1f, 39f));
         yield return new WaitForSeconds(0.4f);
         Require(!director.IsMusicBoxActivated && director.CanUseExit,
@@ -276,7 +319,7 @@ public sealed class ToyWorldPlayModeSmokeProbe : MonoBehaviour
         Require(!a.HasConnections && !b.HasConnections, "Reset left a live block connection.");
         Require(Vector3.Distance(a.Body.position, resetPosition) < 0.2f,
             "Reset did not restore block position. Expected=" + resetPosition + ", actual=" + a.Body.position);
-        Require(director.CollectedCount == 3 && director.InstalledCount == 3, "Reset cleared progression.");
+        Require(director.CollectedCount == 3 && director.AllItemsInstalled, "Reset cleared progression.");
         Debug.Log("[ToyWorldPlaySmoke] PASS SnapBlock weld and safe reset detachment.");
 
         // Every intentionally placed launch bypass must produce a real collision-driven launch
@@ -342,7 +385,8 @@ public sealed class ToyWorldPlayModeSmokeProbe : MonoBehaviour
         // Actual final trigger, after all physical/persistence checks.
         ToyWorldExitTrigger exit = FindFirstObjectByType<ToyWorldExitTrigger>();
         Place(sphere, exit.transform.position);
-        yield return new WaitForSeconds(0.3f);
+        // 클리어 화면이 Time.timeScale을 0으로 멈추므로 게임 시간 대기는 영원히 끝나지 않는다(2026-12-20 점검이 여기서 멈춤).
+        yield return new WaitForSecondsRealtime(0.3f);
         Require(director.IsLevelCompleted, "Real final exit trigger failed.");
         Debug.Log("[ToyWorldPlaySmoke] PASS real final exit trigger.");
     }

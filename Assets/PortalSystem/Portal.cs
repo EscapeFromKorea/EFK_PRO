@@ -88,10 +88,14 @@ public class Portal : MonoBehaviour
     // 도장은 이 문에 닿아 본 플레이어 몸 수만큼만 늘어난다(씬 전체 3개) — 별도 청소가 필요 없다.
     private void OnTriggerStay(Collider other)
     {
-        // Enter와 달리 솔리드/트리거를 가리지 않는다 — 도장은 "이 몸이 아직 겹쳐 있다"는 사실만
-        // 남기면 되고, 어느 콜라이더가 찍든 같은 Rigidbody다.
+        // 솔리드 콜라이더만 도장을 찍는다(Enter와 같은 기준). 트리거인 Player_Mesh도 찍게 두면, 같은 스텝에서
+        // Player_Mesh의 Stay가 솔리드의 첫 Enter보다 먼저 와서 도장이 막 찍힌 채로 솔리드 Enter가 "재발화"로
+        // 오인돼 삼켜진다(2026-12-20 스모크로 확정 — 포탈이 가끔 안 먹는 원인). 재발화 방지는 그대로다: 재발화는
+        // 이미 겹쳐 있던 솔리드가 다시 Enter하는 것이라 솔리드의 이전 Stay 도장이 남아 있다.
+        PlayerShapeIdentity identity = other.GetComponentInParent<PlayerShapeIdentity>();
+        bool isSolid = identity != null && (identity.solidCollider != null ? identity.solidCollider == other : !other.isTrigger);
         Rigidbody body = other.attachedRigidbody;
-        if (body != null) lastOverlapTime[body] = Time.time;
+        if (isSolid && body != null) lastOverlapTime[body] = Time.time;
     }
 
     private void OnTriggerEnter(Collider other)
