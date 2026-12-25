@@ -802,7 +802,7 @@ public static class ToyWorldPrototypeBuilder
         Seesaw("DYN_DollShelf_Seesaw", area, new Vector3(39f, 18.8f, -41f), Quaternion.identity, false);
 
         ThreadAnchorObject("WIRE_DollMobile_Low", area, new Vector3(34f, 10f, -34f), 8f);
-        ThreadAnchorObject("WIRE_DollMobile_High", area, new Vector3(34f, 17f, -34f), 8f);
+        ThreadAnchorObject("WIRE_DollMobile_High", area, new Vector3(34f, 20f, -34f), 8f);
         AccelJumpBypass(area, new Vector3(27f, 0.35f, -34f), Vector3.up, 8f);
         AccelJumpBypass(area, new Vector3(25f, 6.2f, -40f), Vector3.up, 16f);
         AccelJumpBypass(area, new Vector3(42f, 12.2f, -27f), Vector3.up, 16f);
