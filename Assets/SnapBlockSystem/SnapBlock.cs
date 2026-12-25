@@ -94,6 +94,8 @@ public class SnapBlock : MonoBehaviour, IMpSynced, IMpEventSink
     // 결합 수(채널 1, 참가자 PC의 UI용)를 올린다. 주인 PC가 보낸 요청(들기·내려놓기·결합·해제)을 서버가 실행한다.
     // 이벤트: 0=들기(data=(몸ID, 들림 높이)) 2=내려놓기(data=위치) 3=내려놓기 회전(data=오일러, 2보다 먼저) 4=결합(arg=상대 블록 ID, data=(내 면, 상대 면)) 5=결합 해제
     public uint MpId;
+    /// <summary>리스폰 연출 중(충돌 없음). 그동안 들기·결합·도킹 요청을 받지 않는다.</summary>
+    public bool Ghost { get; set; }
     private int mpConnCount;
     private MpBodySync mpSync;
     private SnapBlockMpFollow follow;
@@ -278,7 +280,7 @@ public class SnapBlock : MonoBehaviour, IMpSynced, IMpEventSink
 
     public void OnMpEvent(int kind, Vector3 data, uint arg)
     {
-        if (!MpSync.IsServer) return;
+        if (!MpSync.IsServer || Ghost) return;
         switch (kind)
         {
             case 0: // 들기: 서버는 블록을 키네마틱으로 만들고 들고 있는 몸을 따라가게 한다(주인 PC가 호스트면 로컬 운반 컴포넌트가 직접 움직인다)
@@ -311,7 +313,7 @@ public class SnapBlock : MonoBehaviour, IMpSynced, IMpEventSink
             case 4: // 결합
             {
                 var other = MpSync.Find(arg) as SnapBlock;
-                if (other == null || other == this) return;
+                if (other == null || other == this || other.Ghost) return;
                 var fa = new List<Face>();
                 var fb = new List<Face>();
                 GetFaces(fa);

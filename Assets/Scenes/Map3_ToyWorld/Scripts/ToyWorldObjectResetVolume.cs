@@ -12,6 +12,6 @@ public sealed class ToyWorldObjectResetVolume : MonoBehaviour
     private void OnTriggerEnter(Collider other)
     {
         PuzzleResettable resettable = other.GetComponentInParent<PuzzleResettable>();
-        if (resettable != null) resettable.ResetPuzzleObject();
+        if (resettable != null) resettable.RequestFallReset();
     }
 }

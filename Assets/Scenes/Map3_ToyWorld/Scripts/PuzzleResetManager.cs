@@ -38,7 +38,7 @@ public sealed class PuzzleResetManager : MonoBehaviour, IMpEventSink
         {
             PuzzleResettable resettable = resettables[i];
             if (resettable != null && resettable.NeedsAutomaticReset)
-                resettable.ResetPuzzleObject();
+                resettable.RequestFallReset();
         }
 
         if (!Input.GetKey(resetKey) || InputGate.Blocked)
