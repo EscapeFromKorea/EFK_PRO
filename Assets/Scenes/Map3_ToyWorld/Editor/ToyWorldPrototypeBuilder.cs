@@ -331,9 +331,6 @@ public static class ToyWorldPrototypeBuilder
         shelfLift.moveSpeed = 1.4f;
         shelfPad.lightWeightGate = 2f;
 
-        Portal enable = PortalObject("TRG_ToyBox_RollModeEnable", area, new Vector3(-7f, 2f, -46f), Portal.PortalAction.Enable);
-        PortalObject("TRG_ToyBox_RollModeDisable", area, new Vector3(-7f, 2f, -43.5f), Portal.PortalAction.Disable);
-
         for (int i = 0; i < 8; i++)
         {
             float x = -5.5f + (i % 4) * 1.7f;
@@ -343,7 +340,6 @@ public static class ToyWorldPrototypeBuilder
 
         Seesaw("DYN_ToyBox_Seesaw_Bypass", area, new Vector3(7f, 0.7f, -43f), Quaternion.Euler(0f, 90f, 0f), true);
         Checkpoint("CP_ToyBox_Start", safety, new Vector3(0f, 2f, -50f));
-        enable.name = "TRG_ToyBox_RollModeEnable_ExistingPortal";
     }
 
     private static BranchRefs BuildBlockFort(Transform areas, Transform shared, Transform safety)
@@ -961,23 +957,6 @@ public static class ToyWorldPrototypeBuilder
         Box("GEO_" + name + "_Base", parent, position + Vector3.down * 0.5f,
             new Vector3(0.65f, 0.6f, 0.65f), Mat("Accent"));
         return lever;
-    }
-
-    private static Portal PortalObject(string name, Transform parent, Vector3 position, Portal.PortalAction action)
-    {
-        Material color = action == Portal.PortalAction.Disable ? Mat("Danger") : Mat("Checkpoint");
-        GameObject root = Box(name, parent, position, new Vector3(5f, 4f, 0.6f), color, true, true);
-        root.GetComponentInChildren<Renderer>().enabled = false;
-        Box("VIS_PortalLeft", root.transform, position + new Vector3(-2.2f, 0f, 0f),
-            new Vector3(0.4f, 4f, 0.5f), color, false);
-        Box("VIS_PortalRight", root.transform, position + new Vector3(2.2f, 0f, 0f),
-            new Vector3(0.4f, 4f, 0.5f), color, false);
-        Box("VIS_PortalTop", root.transform, position + new Vector3(0f, 2f, 0f),
-            new Vector3(4.8f, 0.4f, 0.5f), color, false);
-        Portal portal = root.AddComponent<Portal>();
-        portal.action = action;
-        portal.logBlocking = false;
-        return portal;
     }
 
     private static ToyWorldRepairItem RepairItem(string name, Transform parent, ToyWorldRepairItemType type, Vector3 position, Material material)
