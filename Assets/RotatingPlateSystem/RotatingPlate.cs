@@ -78,6 +78,9 @@ public class RotatingPlate : MonoBehaviour
     private Vector3 localReturnReference;
     private float emptySeconds;
     private readonly HashSet<Collider> playerContacts = new();
+    // [멀티] 판 위에 올라선 참가자 몸 → (판 로컬 접촉점, 마지막 접촉 시각)
+    private readonly Dictionary<Rigidbody, (Vector3 point, float time)> remoteLoads = new();
+    private readonly List<Rigidbody> staleLoads = new();
     private float pendingDriveTorque;   // 이번 FixedUpdate에 인가할 외부 토크 합(인가 후 0으로 리셋).
 
     /// <summary>힌지 회전축의 월드 방향(정규화). 태엽 축 등 외부 시스템이 토크 방향을 잡을 때 쓴다.</summary>
@@ -160,6 +163,37 @@ public class RotatingPlate : MonoBehaviour
             pendingDriveTorque = 0f;
         }
         if (returnToStartWhenUnoccupied) ReturnWhenEmpty();
+        ApplyRemoteLoads();
+    }
+
+    // [멀티] 서버에 있는 참가자 몸은 키네마틱 복사본이라 판을 누르지 못한다(참가자가 올라타도 판이 0도였다).
+    // 싱글에서 접촉이 주는 것과 같은 무게 × 중력을 서버가 접촉점에 직접 싣는다.
+    private void OnCollisionStay(Collision collision)
+    {
+        if (!MpSync.IsServer) return;
+        Rigidbody other = collision.rigidbody;
+        if (other == null || !other.isKinematic || MpSync.IsOwnBody(other) ||
+            other.GetComponentInChildren<PlayerShapeIdentity>() == null) return;
+        for (int i = 0; i < collision.contactCount; i++)
+        {
+            ContactPoint c = collision.GetContact(i);
+            if (c.normal.y > -0.5f) continue; // 위에서 누르는 접촉만(옆·아래는 하중이 아니다)
+            remoteLoads[other] = (transform.InverseTransformPoint(c.point), Time.fixedTime);
+            return;
+        }
+    }
+
+    private void ApplyRemoteLoads()
+    {
+        if (remoteLoads.Count == 0) return;
+        foreach (var load in remoteLoads)
+        {
+            // 복사본은 네트워크 보간으로 움직여 접촉이 한두 스텝 끊길 수 있다 — 0.1초까지는 올라선 것으로 본다.
+            if (load.Key == null || Time.fixedTime - load.Value.time > 0.1f) { staleLoads.Add(load.Key); continue; }
+            rb.AddForceAtPosition(Physics.gravity * PlayerWeight.Of(load.Key), transform.TransformPoint(load.Value.point));
+        }
+        foreach (Rigidbody gone in staleLoads) remoteLoads.Remove(gone);
+        staleLoads.Clear();
     }
 
     private void OnCollisionEnter(Collision collision)
@@ -174,6 +208,7 @@ public class RotatingPlate : MonoBehaviour
     private void OnDisable()
     {
         playerContacts.Clear();
+        remoteLoads.Clear();
         emptySeconds = 0f;
     }
 

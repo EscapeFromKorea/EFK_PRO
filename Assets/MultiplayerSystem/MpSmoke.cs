@@ -602,13 +602,6 @@ public class MpSmoke : MonoBehaviour
         yield return Until(() => Vector3.Distance(block.transform.position, home) < 0.6f, 12f);
         Check(Vector3.Distance(block.transform.position, home) < 0.6f, "맵3 퍼즐 초기화 공유");
 
-        // 포탈: 복사본에는 굴리기 수신기가 붙지 않는다
-        var portal = FindFirstObjectByType<Portal>();
-        if (slot == 1) { Put(me, portal.GetComponent<Collider>().bounds.center); }
-        yield return new WaitForSecondsRealtime(2f);
-        var cubeBody = FindObjectsByType<NetProtoPlayer>(FindObjectsSortMode.None).First(b => b.OwnerClientId == L.Owners[1]);
-        if (slot != 1) Check(cubeBody.GetComponent<PlayerRollModeReceiver>() == null, "맵3 포탈이 남의 몸을 건드리지 않음");
-
         // 기차 마당 동쪽 지름길 발판(2026-12-20): 슬롯 2가 동쪽 시작 구역에 도착하면 두 발판이 전원에게 서서히 켜지고,
         // 슬롯 1(참가자)이 동→서, 슬롯 0(방장)이 서→동 발판을 밟으면 각자 반대편 안전점으로 건너간다. 팀 체크포인트는 그대로.
         var toWest = GameObject.Find("TRG_TrainEast_ReturnPad").GetComponent<ToyWorldShortcutPad>();

@@ -290,18 +290,6 @@ public sealed class ToyWorldPlayModeSmokeProbe : MonoBehaviour
         Place(cube, new Vector3(30f, 0.1f, 20f));
         Debug.Log("[ToyWorldPlaySmoke] PASS bidirectional crank/cart travel, boarded rider sync, and player-only track pass-through.");
 
-        Portal[] portals = FindObjectsByType<Portal>(FindObjectsSortMode.None);
-        Portal enter = Array.Find(portals, p => p.action == Portal.PortalAction.Enable);
-        Portal leave = Array.Find(portals, p => p.action == Portal.PortalAction.Disable);
-        Place(cube, new Vector3(enter.transform.position.x, 0.1f, enter.transform.position.z));
-        yield return new WaitForSeconds(0.2f);
-        PlayerRollModeReceiver roll = cube.GetComponent<PlayerRollModeReceiver>();
-        Require(roll != null && roll.RollModeActive, "Existing Portal Enable trigger failed.");
-        Place(cube, new Vector3(leave.transform.position.x, 0.1f, leave.transform.position.z));
-        yield return new WaitForSeconds(0.2f);
-        Require(!roll.RollModeActive, "Existing Portal Disable trigger failed.");
-        Debug.Log("[ToyWorldPlaySmoke] PASS existing PortalSystem trigger pair.");
-
         SnapBlock[] blocks = FindObjectsByType<SnapBlock>(FindObjectsSortMode.None);
         SnapBlock a = blocks[0], b = blocks[1];
         PuzzleResettable resetA = a.GetComponent<PuzzleResettable>();

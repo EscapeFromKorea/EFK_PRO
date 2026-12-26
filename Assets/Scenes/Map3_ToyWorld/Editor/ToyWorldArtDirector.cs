@@ -433,7 +433,7 @@ public static class ToyWorldArtDirector
         // Furniture is recessed into the back wall. It never occupies a traversal landing.
         Place("Bookcase",Art(doll),new Vector3(26,6,-44.8f),new Vector3(1.25f,1.2f,.55f),Quaternion.Euler(0,180,0));
         Place("DollDresser",Art(doll),new Vector3(41,6,-44.8f),new Vector3(1.1f,1,.55f),Quaternion.Euler(0,180,0));
-        for(int i=0;i<2;i++) Place("MobileStar",Art(doll),new Vector3(34,10+i*7,-34),Vector3.one*1.1f);
+        for(int i=0;i<2;i++) Place("MobileStar",Art(doll),new Vector3(34,10+i*10,-34),Vector3.one*1.1f);
         for(int side=-1;side<=1;side+=2)
         {
             float x=34+side*11.6f;
